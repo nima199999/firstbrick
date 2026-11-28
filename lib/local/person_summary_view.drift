@@ -1,0 +1,48 @@
+import 'tables/person_table.dart';
+import 'tables/invoice_table.dart';
+import 'tables/pay_table.dart';
+import 'tables/submit_detail_table.dart';
+import 'tables/submit_table.dart';
+
+    CREATE VIEW person_summary AS
+SELECT
+  p.uuid,
+  IFNULL(sales.total_sell, 0) AS total_sell,
+  IFNULL(sales.total_discount, 0) AS total_discount,
+  IFNULL(sales.sell_count, 0) AS sell_count,
+  IFNULL(sales.last_sell, NULL) AS last_sell,
+  IFNULL(pays_summary.total_receive, 0) AS total_receive,
+  IFNULL(pays_summary.total_pay, 0) AS total_pay,
+  IFNULL(buys.total_buy, 0) AS total_buy
+FROM person p
+
+LEFT JOIN (
+  SELECT customer_uuid,
+         SUM(CAST(total AS INTEGER)) AS total_sell,
+         SUM(CAST(discount AS INTEGER)) AS total_discount,
+         COUNT(uuid) AS sell_count,
+         MAX(date) AS last_sell
+  FROM invoice
+  WHERE is_temp=0
+  GROUP BY customer_uuid
+) sales ON sales.customer_uuid = p.uuid
+
+LEFT JOIN (
+  SELECT person_uuid,
+         SUM(CASE WHEN type = 'RECEIVE' THEN amount ELSE 0 END) AS total_receive,
+         SUM(CASE WHEN type = 'PAY' THEN amount ELSE 0 END) AS total_pay
+  FROM pay
+  GROUP BY person_uuid
+) pays_summary ON pays_summary.person_uuid = p.uuid
+
+
+LEFT JOIN (
+  SELECT supplier_uuid,
+         SUM(CAST(qty * price AS INTEGER)) AS total_buy
+  FROM submit_detail
+  INNER JOIN submit on submit.uuid=submit_detail.submit_uuid
+  WHERE submit.is_temp=0
+  GROUP BY supplier_uuid
+) buys ON buys.supplier_uuid = p.uuid;
+
+

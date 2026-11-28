@@ -1,0 +1,12 @@
+{
+  "name": "دنیای آجر",
+  "short_name": "دنیای آجر",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#424242",
+  "description": "نرم‌افزار مدیریت دنیای آجر",
+  "orientation": "portrait-primary",
+  "lang": "fa",
+  "dir": "rtl"
+}

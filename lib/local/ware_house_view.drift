@@ -1,0 +1,12 @@
+import 'tables/submit_detail_table.dart';
+import 'tables/submit_table.dart';
+
+    CREATE VIEW ware_house_stock AS
+SELECT sd.ware_house_uuid, sd.ware_uuid, sd.color_uuid,
+       SUM(sd.qty * sd.ware_house_type) AS qty
+FROM submit_detail AS sd
+LEFT JOIN submit AS s ON s.uuid = sd.submit_uuid
+WHERE sd.ware_house_uuid IS NOT NULL
+  AND sd.sync_status != 'deleted'
+  AND (sd.submit_uuid IS NULL OR s.is_temp = 0)
+GROUP BY sd.ware_house_uuid, sd.ware_uuid, sd.color_uuid;
