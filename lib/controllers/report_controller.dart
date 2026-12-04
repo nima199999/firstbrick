@@ -100,6 +100,7 @@ class ReportController extends GetxController {
   int sumCredits = 0;
   int warehousePurchaseValue = 0;
   bool includeWarehousePurchaseInCredits = false;
+  bool includeBankBalanceInCredits = true;
   int totalDebts = 0;
   int totalCredits = 0;
   int totalRemain = 0;
@@ -164,7 +165,7 @@ class ReportController extends GetxController {
       : banks.fold<int>(0, (total, bank) => total + bank.balance);
 
   int get reportTotalCredits =>
-      effectiveBankBalance +
+      (includeBankBalanceInCredits ? effectiveBankBalance : 0) +
       customerCreditsWithWarehouse +
       totalSummary.totalReceiveCheque.abs();
 
@@ -190,6 +191,13 @@ class ReportController extends GetxController {
   void setIncludeWarehousePurchaseInCredits(bool value) {
     if (includeWarehousePurchaseInCredits == value) return;
     includeWarehousePurchaseInCredits = value;
+    _recalculateReportTotals();
+    update([AppGetxId.report]);
+  }
+
+  void setIncludeBankBalanceInCredits(bool value) {
+    if (includeBankBalanceInCredits == value) return;
+    includeBankBalanceInCredits = value;
     _recalculateReportTotals();
     update([AppGetxId.report]);
   }
@@ -596,6 +604,14 @@ class ReportController extends GetxController {
       startDate: start,
       endDate: end,
     );
+    final customers = await _personRepository.getAllPeopleByRole(
+      PersonRole.customer,
+    );
+    final customerNames = <String, String>{
+      for (final customer in customers)
+        if (customer.uuid != null && customer.name.trim().isNotEmpty)
+          customer.uuid!: customer.name.trim(),
+    };
     final totals = <int, List<int>>{};
     final customersByDay = <int, Map<String, List<Object>>>{};
     for (var index = 0; index < 7; index++) {
@@ -640,7 +656,14 @@ class ReportController extends GetxController {
           .putIfAbsent(dayKey, () => {})
           .putIfAbsent(
             customerKey,
-            () => [invoice.customer?.name ?? 'مشتری', 0, 0, customerKey],
+            () => [
+              customerNames[customerKey] ??
+                  invoice.customer?.name ??
+                  'مشتری بدون نام',
+              0,
+              0,
+              customerKey,
+            ],
           );
       customerData[1] = (customerData[1] as int) + invoiceSales;
       customerData[2] =

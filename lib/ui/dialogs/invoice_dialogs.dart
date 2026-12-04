@@ -365,7 +365,7 @@ class InvoiceDialogs {
         MessageType.cancelDriverForSupplier,
       ],
     };
-    final displayedSmsGroups = [
+    final displayedSmsGroups = <MapEntry<String, List<MessageType>>>[
       MapEntry('راننده', smsGroups['راننده']!),
       MapEntry('مشتری', smsGroups['مشتری']!),
       MapEntry('تأمین‌کننده', smsGroups['تأمین‌کننده']!),
@@ -395,16 +395,7 @@ class InvoiceDialogs {
         : allSmsTypes
               .where((type) => !driverRequiredTypes.contains(type))
               .toList();
-    // فرم با پیامک‌های مجازِ از پیش انتخاب‌شده باز می‌شود؛ موارد دستی
-    // و پیامک‌های وابسته به رانندهٔ انتخاب‌نشده خارج می‌مانند.
-    selected.addAll(
-      selectableAllSmsTypes.where(
-        (type) => type != MessageType.factoryForDriver,
-      ),
-    );
-    // شمارهٔ تأمین‌کننده فقط با انتخاب مستقیم کاربر ارسال شود؛ حتی اگر
-    // انتخاب‌های قبلی یا دادهٔ قدیمی شامل این نوع پیامک بوده باشد.
-    selected.remove(MessageType.supplierPhoneForDriver);
+    // فرم باید برای همهٔ گیرندگان بدون پیامکِ از پیش انتخاب‌شده باز شود.
     final groupIcons = <String, IconData>{
       'مشتری': Icons.person_outline,
       'تأمین‌کننده': Icons.storefront_outlined,
@@ -460,7 +451,9 @@ class InvoiceDialogs {
                       ),
                       AppTheme.horeizentalLine(context),
                       const SizedBox(height: AppDimensions.small),
-                      ...displayedSmsGroups.map((entry) {
+                      ...displayedSmsGroups.asMap().entries.map((groupEntry) {
+                        final groupIndex = groupEntry.key;
+                        final entry = groupEntry.value;
                         final contacts =
                             smsContacts[entry.key] ?? const <SmsContact>[];
                         final phoneNumbers = contacts
@@ -472,7 +465,51 @@ class InvoiceDialogs {
                             : entry.key == 'راننده'
                             ? driverName
                             : supplierName;
-                        return ExpansionTile(
+                        return GestureDetector(
+                          onLongPress: () async {
+                            final moveUp = await showDialog<bool>(
+                              context: context,
+                              builder: (dialogContext) => AlertDialog(
+                                title: Text('جابجایی ${entry.key}'),
+                                content: const Text(
+                                  'این بخش را بالا یا پایین ببرید.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: groupIndex == 0
+                                        ? null
+                                        : () => Navigator.pop(
+                                            dialogContext,
+                                            true,
+                                          ),
+                                    child: const Text('بالا'),
+                                  ),
+                                  TextButton(
+                                    onPressed:
+                                        groupIndex ==
+                                            displayedSmsGroups.length - 1
+                                        ? null
+                                        : () => Navigator.pop(
+                                            dialogContext,
+                                            false,
+                                          ),
+                                    child: const Text('پایین'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (moveUp == null) return;
+                            setState(() {
+                              final newIndex = moveUp
+                                  ? groupIndex - 1
+                                  : groupIndex + 1;
+                              final group = displayedSmsGroups.removeAt(
+                                groupIndex,
+                              );
+                              displayedSmsGroups.insert(newIndex, group);
+                            });
+                          },
+                          child: ExpansionTile(
                           key: ValueKey('sms-group-${entry.key}-$expansionKey'),
                           initiallyExpanded: expandAllGroups,
                           tilePadding: EdgeInsets.zero,
@@ -671,6 +708,7 @@ class InvoiceDialogs {
                                 },
                               ),
                           ],
+                          ),
                         );
                       }),
                     ],
@@ -689,6 +727,13 @@ class InvoiceDialogs {
                       children: [
                         ElevatedButton(
                           onPressed: () async {
+                            if (selected.isEmpty) {
+                              Get.snackbar(
+                                'ارسال پیامک',
+                                'هیچ پیامکی انتخاب نشده است.',
+                              );
+                              return;
+                            }
                             final selectedTypes = selected.toList();
                             Navigator.pop(context);
                             onSend(selectedTypes);

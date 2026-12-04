@@ -110,7 +110,11 @@ class Invoice {
     if (!voidInvoice) return 0;
 
     final activeDetails = details
-        .where((detail) => detail.syncStatus != SyncStatus.deleted)
+        .where(
+          (detail) =>
+              detail.syncStatus != SyncStatus.deleted &&
+              detail.syncStatus != SyncStatus.deletedSynced,
+        )
         .toList();
     final sentQuantities = _deliveredQuantitiesByLine();
 
@@ -134,7 +138,11 @@ class Invoice {
   /// quantity, so duplicate/old rows cannot keep an invoice falsely open.
   Map<InvoiceDetail, double> _deliveredQuantitiesByLine() {
     final activeDetails = details
-        .where((detail) => detail.syncStatus != SyncStatus.deleted)
+        .where(
+          (detail) =>
+              detail.syncStatus != SyncStatus.deleted &&
+              detail.syncStatus != SyncStatus.deletedSynced,
+        )
         .toList();
     final delivered = <InvoiceDetail, double>{
       for (final detail in activeDetails) detail: 0,
@@ -204,7 +212,11 @@ class Invoice {
   // still await driver confirmation, but must not create contradictory weights
   // alongside a zero quantity remaining in this summary.
   double get remainingLoadWeight => !voidInvoice ? 0 : details
-      .where((detail) => detail.syncStatus != SyncStatus.deleted)
+      .where(
+        (detail) =>
+            detail.syncStatus != SyncStatus.deleted &&
+            detail.syncStatus != SyncStatus.deletedSynced,
+      )
       .fold<double>(0, (sum, detail) => sum +
           (detail.qty - deliveredQtyFor(detail)).clamp(0.0, detail.qty) *
               (detail.ware?.unitWeight ?? 0));
@@ -234,7 +246,10 @@ class Invoice {
     };
   }
 
-  get voidInvoice => syncStatus != SyncStatus.deleted && !isTemp;
+  get voidInvoice =>
+      syncStatus != SyncStatus.deleted &&
+      syncStatus != SyncStatus.deletedSynced &&
+      !isTemp;
 
   Invoice copyWith({
     int? id,

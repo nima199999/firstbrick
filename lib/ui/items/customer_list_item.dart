@@ -1049,7 +1049,7 @@ class _CustomerListItemState extends State<CustomerListItem>
         ),
       ),
     );
-    if (!canOpenCallList) return customerCard;
+    if (!canOpenCallList && !isActivityPriority) return customerCard;
 
     return Listener(
       onPointerDown: (event) {
@@ -1086,6 +1086,15 @@ class _CustomerListItemState extends State<CustomerListItem>
           );
           return;
         }
+        if (!_showCallNumbers && event.delta.dx < 0) {
+          _callPriorityLongPressTimer?.cancel();
+          _setCallPrioritySwipeOffset(
+            (_callPrioritySwipeOffset + event.delta.dx)
+                .clamp(-176, 0)
+                .toDouble(),
+          );
+          return;
+        }
         if (isCallPriority &&
             _callPriorityLongPressRecognized &&
             event.delta.dx > 0) {
@@ -1108,14 +1117,6 @@ class _CustomerListItemState extends State<CustomerListItem>
           );
           return;
         }
-        if (!_callPriorityLongPressRecognized && event.delta.dx < 0) {
-          _callPriorityLongPressTimer?.cancel();
-          _setCallPrioritySwipeOffset(
-            (_callPrioritySwipeOffset + event.delta.dx)
-                .clamp(-120, 0)
-                .toDouble(),
-          );
-        }
       },
       onPointerUp: (event) {
         if (event.pointer != _callPriorityPointer) return;
@@ -1124,8 +1125,13 @@ class _CustomerListItemState extends State<CustomerListItem>
             isCallPriority &&
             _callPriorityLongPressRecognized &&
             _callPrioritySwipeOffset >= 64;
+        final permanentlyDismissFromLeft =
+            isCallPriority &&
+            !_showCallNumbers &&
+            _callPrioritySwipeOffset <= -64;
         final temporarilyDismiss =
             isActivityPriority &&
+            !isCallPriority &&
             !_callPriorityLongPressRecognized &&
             !_showCallNumbers &&
             _callPrioritySwipeOffset <= -64;
@@ -1140,8 +1146,8 @@ class _CustomerListItemState extends State<CustomerListItem>
         _callPriorityLongPressRecognized = false;
         _callGestureAxis = null;
         _setCallPrioritySwipeOffset(0);
-        if (permanentlyDismiss) {
-          _personController.dismissCallPriorityCustomer(widget.person);
+        if (permanentlyDismiss || permanentlyDismissFromLeft) {
+          _personController.confirmDismissCallPriorityCustomer(widget.person);
         } else if (closeCallList) {
           _closeCallNumbers();
         } else if (openCallList) {
@@ -1204,7 +1210,9 @@ class _CustomerListItemState extends State<CustomerListItem>
                               Flexible(
                                 child: Text(
                                   swipeOffset < 0
-                                      ? 'پنهان‌سازی موقت'
+                                      ? isCallPriority
+                                          ? 'نادیده‌گرفتن دائمی تماس‌ها'
+                                          : 'پنهان‌سازی موقت'
                                       : isCallPriority
                                       ? 'نادیده‌گرفتن دائمی شماره'
                                       : 'برای حذف موقت به چپ بکشید',

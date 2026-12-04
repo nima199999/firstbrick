@@ -114,7 +114,11 @@ class InvoiceController extends GetxController {
       !selectedCustomer.invoices.any((element) => !element.selected);
 
   List<InvoiceDetail> get details => selectedInvoice.details
-      .where((element) => element.syncStatus != SyncStatus.deleted)
+      .where(
+        (element) =>
+            element.syncStatus != SyncStatus.deleted &&
+            element.syncStatus != SyncStatus.deletedSynced,
+      )
       .toList();
 
   bool get canSupplyInvoice {
@@ -150,6 +154,45 @@ class InvoiceController extends GetxController {
         .fold<double>(0, (total, submitDetail) => total + submitDetail.qty);
 
     return math.min(detail.qty, confirmedQty + pendingQty).toDouble();
+  }
+
+  /// Returns whether this exact invoice line has an active delivery or an
+  /// unsaved supply draft. The UI must not use a stale display total here,
+  /// especially for legacy supplies that were saved without a line UUID.
+  bool hasRegisteredSupplyFor(InvoiceDetail detail) {
+    final persistedQty = selectedInvoice.deliveredQtyFor(detail);
+    final pendingQty = selectedInvoice.submits
+        .where(
+          (submit) =>
+              submit.isTemp &&
+              submit.syncStatus != SyncStatus.deleted &&
+              submit.syncStatus != SyncStatus.deletedSynced,
+        )
+        .expand((submit) => submit.details)
+        .where(
+          (submitDetail) =>
+              submitDetail.syncStatus != SyncStatus.deleted &&
+              submitDetail.syncStatus != SyncStatus.deletedSynced &&
+              submitDetail.qty > 0 &&
+              submitDetail.matchesInvoiceLine(
+                detail.uuid,
+                detail.wareUuid,
+                detail.colorUuid,
+              ),
+        )
+        .fold<double>(0, (total, submitDetail) => total + submitDetail.qty);
+    final draftQty = detail.submits
+        .where(
+          (submitDetail) =>
+              submitDetail.submitUuid == null &&
+              submitDetail.syncStatus != SyncStatus.deleted &&
+              submitDetail.syncStatus != SyncStatus.deletedSynced &&
+              submitDetail.qty > 0,
+        )
+        .fold<double>(0, (total, submitDetail) => total + submitDetail.qty);
+    return persistedQty > 0.000001 ||
+        pendingQty > 0.000001 ||
+        draftQty > 0.000001;
   }
 
   List<Submit> get submits => selectedInvoice.submits
@@ -271,14 +314,20 @@ class InvoiceController extends GetxController {
           // در صفحه انتخاب از انبار، همه ردیف‌های باقی‌مانده فاکتور باید
           // دیده شوند؛ حتی اگر برای یک ردیف هنوز موجودی یا جایگزین پیدا
           // نشده باشد تا کاربر بتواند همان کارت را بررسی و ویرایش کند.
-          return detail.qty > detail.totalSubmit() ||
+          // `totalSubmit` is line-local and cannot distinguish old supply
+          // rows that were saved without invoice_detail_uuid when an invoice
+          // has duplicate product/color lines. Use the same deterministic
+          // allocation as the invoice summary so a delivered 20-unit line is
+          // not shown again during warehouse supply.
+          return detail.qty - _submittedQtyForSupply(detail) > 0.000001 ||
               hasPendingWarehouseSelection;
         }),
       );
     } else {
       result.addAll(
         selectedInvoice.details.where(
-          (detail) => selectedInvoice.deliveredQtyFor(detail) < detail.qty,
+          (detail) =>
+              detail.qty - _submittedQtyForSupply(detail) > 0.000001,
         ),
       );
     }
@@ -293,7 +342,7 @@ class InvoiceController extends GetxController {
     final warehouseController = Get.find<WareHouseController>();
     final remainingInvoiceQty = math.max(
       0.0,
-      detail.qty - detail.totalSubmit(),
+      detail.qty - _submittedQtyForSupply(detail),
     );
     var totalAvailable = 0.0;
     for (final warehouse in _warehousesForCurrentSupply(warehouseController)) {
@@ -324,14 +373,10 @@ class InvoiceController extends GetxController {
   }
 
   double maxWarehouseQtyForSubmit(InvoiceDetail detail) {
-    final alreadySubmittedQty = detail.submits
-        .where(
-          (submit) =>
-              submit.submitUuid != null &&
-              submit.syncStatus != SyncStatus.deleted,
-        )
-        .fold<double>(0, (total, submit) => total + submit.qty);
-    return math.max(0.0, detail.qty - alreadySubmittedQty).toDouble();
+    return math.max(
+      0.0,
+      detail.qty - _submittedQtyForSupply(detail),
+    ).toDouble();
   }
 
   double warehouseInventoryQtyForProduct(Ware? ware, {Color? color}) {
@@ -380,7 +425,7 @@ class InvoiceController extends GetxController {
     final cacheKey = '${_warehouseDetailCacheKey(detail)}|$limit';
     final cached = _warehouseAlternativesCache[cacheKey];
     if (cached != null) return cached;
-    if (detail.qty <= detail.totalSubmit() ||
+    if (detail.qty <= _submittedQtyForSupply(detail) ||
         availableWarehouseQtyForSubmit(detail) > 0) {
       return [];
     }
@@ -469,7 +514,7 @@ class InvoiceController extends GetxController {
   }
 
   String _warehouseDetailCacheKey(InvoiceDetail detail) =>
-      '${selectedInvoice.uuid}|${selectedWareHouse.uuid}|${detail.uuid}|$_warehouseSelectionRevision|${detail.totalSubmit()}';
+      '${selectedInvoice.uuid}|${selectedWareHouse.uuid}|${detail.uuid}|$_warehouseSelectionRevision|${_submittedQtyForSupply(detail)}';
 
   void addWarehouseAlternativeToSubmit(
     InvoiceDetail invoiceDetail,
@@ -551,6 +596,7 @@ class InvoiceController extends GetxController {
         : allocatedSourceQty;
     if (actualInvoiceQty <= 0) return;
     final invoiceFulfillment = SubmitDetail(
+      invoiceDetailUuid: invoiceDetail.uuid,
       supplierUuid: null,
       wareHouseUuid: null,
       wareHouseType: -1,
@@ -741,6 +787,7 @@ class InvoiceController extends GetxController {
     );
     detail.submits.add(
       SubmitDetail(
+        invoiceDetailUuid: detail.uuid,
         ware: detail.ware,
         wareHouse: warehouse,
         color: detail.color,
@@ -877,7 +924,11 @@ class InvoiceController extends GetxController {
     }
 
     final activeDetails = invoice.details
-        .where((detail) => detail.syncStatus != SyncStatus.deleted)
+        .where(
+          (detail) =>
+              detail.syncStatus != SyncStatus.deleted &&
+              detail.syncStatus != SyncStatus.deletedSynced,
+        )
         .toList();
     if (activeDetails.isEmpty) {
       // A persisted invoice without active details is incomplete even when
@@ -1027,7 +1078,11 @@ class InvoiceController extends GetxController {
 
   Future<void> _recalculateLoadedInvoiceTotals(Invoice invoice) async {
     final activeDetails = invoice.details
-        .where((detail) => detail.syncStatus != SyncStatus.deleted)
+        .where(
+          (detail) =>
+              detail.syncStatus != SyncStatus.deleted &&
+              detail.syncStatus != SyncStatus.deletedSynced,
+        )
         .toList();
     final seenDetailUuids = <String>{};
     var total = 0.0;
@@ -1396,7 +1451,10 @@ class InvoiceController extends GetxController {
     selectedInvoice.totalWeight = 0;
     final seenDetailUuids = <String>{};
     for (var element in selectedInvoice.details) {
-      if (element.syncStatus == SyncStatus.deleted) continue;
+      if (element.syncStatus == SyncStatus.deleted ||
+          element.syncStatus == SyncStatus.deletedSynced) {
+        continue;
+      }
       final detailUuid = element.uuid;
       if (detailUuid != null && !seenDetailUuids.add(detailUuid)) continue;
       selectedInvoice.total += element.totalPrice;
@@ -2046,13 +2104,7 @@ class InvoiceController extends GetxController {
         final invoiceDetail = selectedInvoice.details[invoiceDetailIndex]
           ..wareUuid = selectedWare.uuid ?? ''
           ..colorUuid = selectedColor.value.uuid;
-        final alreadySubmittedQty = invoiceDetail.submits
-            .where(
-              (submit) =>
-                  submit.submitUuid != null &&
-                  submit.syncStatus != SyncStatus.deleted,
-            )
-            .fold<double>(0, (total, submit) => total + submit.qty);
+        final alreadySubmittedQty = _submittedQtyForSupply(invoiceDetail);
         final invoiceQtyStillToSupply = math.max(
           0.0,
           qtyResult - alreadySubmittedQty,
@@ -2071,6 +2123,7 @@ class InvoiceController extends GetxController {
         if (qtyFromWarehouse > 0) {
           invoiceDetail.submits.add(
             SubmitDetail(
+              invoiceDetailUuid: invoiceDetail.uuid,
               ware: selectedWare,
               wareHouse: wareHouse,
               color: selectedColor.value,
@@ -2103,7 +2156,8 @@ class InvoiceController extends GetxController {
           selectedInvoiceDetail.ware,
           color: selectedInvoiceDetail.color,
         )
-      : selectedInvoiceDetail.qty - selectedInvoiceDetail.totalSubmit();
+      : selectedInvoiceDetail.qty -
+            _submittedQtyForSupply(selectedInvoiceDetail);
 
   calculateSubmitQty(String qty, String price, {String? unit}) {
     var q = double.tryParse(qty) ?? 0.0;
@@ -2123,7 +2177,7 @@ class InvoiceController extends GetxController {
 
       submitOverFlow.value =
           selectedInvoiceDetail.qty -
-          selectedInvoiceDetail.totalSubmit() -
+          _submittedQtyForSupply(selectedInvoiceDetail) -
           qtyResult;
 
       if (selectedWareHouse.uuid != null) {
@@ -2167,6 +2221,7 @@ class InvoiceController extends GetxController {
         selectedInvoiceDetail.submits[i].syncStatus = SyncStatus.pending;
       } else {
         var f = SubmitDetail(
+          invoiceDetailUuid: selectedInvoiceDetail.uuid,
           supplier: selectedWareHouse.uuid == null ? selectedSupplier : null,
           // در صورت انتخاب ارسال از انبار تامین کننده خالی می شود
           wareHouseType: selectedWareHouse.uuid == null ? 0 : -1,
@@ -2193,6 +2248,7 @@ class InvoiceController extends GetxController {
   selectAllSubmitQty(InvoiceDetail invoiceDetail, bool addAll) {
     if (addAll) {
       var f = SubmitDetail(
+        invoiceDetailUuid: invoiceDetail.uuid,
         supplier: selectedWareHouse.uuid == null ? selectedSupplier : null,
         // در صورت انتخاب ارسال از انبار تامین کننده خالی می شود
         wareHouseType: selectedWareHouse.uuid == null ? 0 : -1,

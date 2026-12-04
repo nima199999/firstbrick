@@ -853,22 +853,57 @@ class ReportDrawer {
         report.groupKey.startsWith('customer-pay:');
   }
 
+  // A payment and an invoice can legitimately have the same timestamp when
+  // the date picker stores both at midnight. For settlement detection, the
+  // invoice must be applied first; otherwise a payment that clears that
+  // invoice is processed while the balance is still zero and no settlement
+  // date is returned.
+  static List<Report> _settlementOrder(List<Report> reports) {
+    final ordered = _stableDateOrder(reports);
+    final result = <Report>[];
+    var start = 0;
+    while (start < ordered.length) {
+      var end = start + 1;
+      while (end < ordered.length &&
+          ordered[end].date.compareTo(ordered[start].date) == 0) {
+        end++;
+      }
+      final sameTimestamp = ordered.sublist(start, end);
+      result.addAll(
+        sameTimestamp.where((report) => !isFinancialTransaction(report)),
+      );
+      result.addAll(
+        sameTimestamp.where(isFinancialTransaction),
+      );
+      start = end;
+    }
+    return result;
+  }
+
   /// Finds the latest payment/receipt that changed a non-zero account balance
   /// to zero before the end of a statement period.
   static Report? lastSettlement(
     List<Report> reports, {
     required Jalali through,
   }) {
+    // Small residual balances are treated as settled so rounding or minor
+    // account differences do not prevent finding the real settlement date.
+    const settlementTolerance = 1000000;
     final endExclusive = through.toDateTime().add(const Duration(days: 1));
     var balance = 0;
     Report? settlement;
-    for (final report in _stableDateOrder(reports)) {
+    for (final report in _settlementOrder(reports)) {
       if (!report.date.isBefore(endExclusive)) continue;
       final previousBalance = balance;
       balance += report.credit - report.debt;
+      if (balance.abs() < settlementTolerance) balance = 0;
       final subject = report.subject.trim();
-      if (previousBalance != 0 &&
-          balance == 0 &&
+      final crossedZero =
+          previousBalance != 0 &&
+          (balance == 0 ||
+              (previousBalance < 0 && balance > 0) ||
+              (previousBalance > 0 && balance < 0));
+      if (crossedZero &&
           isFinancialTransaction(report) &&
           !_isDiscountTransaction(report) &&
           !subject.startsWith('عودت چک')) {

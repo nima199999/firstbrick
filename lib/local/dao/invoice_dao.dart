@@ -128,9 +128,14 @@ class InvoiceDao extends DatabaseAccessor<AppDatabase> with _$InvoiceDaoMixin {
     // دریافت جزئیات همه فاکتورها
     final invoiceUuids = invoicesList.map((e) => e.uuid).toList();
     final detailsQuery =
-        (select(
-          invoiceDetail,
-        )..where((d) => d.invoiceUuid.isIn(invoiceUuids))).join([
+        (select(invoiceDetail)..where(
+          (d) =>
+              d.invoiceUuid.isIn(invoiceUuids) &
+              d.syncStatus.isNotIn([
+                SyncStatus.deleted,
+                SyncStatus.deletedSynced,
+              ]),
+        )).join([
           innerJoin(ware, ware.uuid.equalsExp(invoiceDetail.wareUuid)),
           leftOuterJoin(color, color.uuid.equalsExp(invoiceDetail.colorUuid)),
           innerJoin(category, category.uuid.equalsExp(ware.categoryUuid)),
@@ -308,9 +313,14 @@ class InvoiceDao extends DatabaseAccessor<AppDatabase> with _$InvoiceDaoMixin {
     // دریافت جزئیات همه فاکتورها
     final invoiceUuids = invoicesList.map((e) => e.uuid).toList();
     final detailsQuery =
-        (select(
-          invoiceDetail,
-        )..where((d) => d.invoiceUuid.isIn(invoiceUuids))).join([
+        (select(invoiceDetail)..where(
+          (d) =>
+              d.invoiceUuid.isIn(invoiceUuids) &
+              d.syncStatus.isNotIn([
+                SyncStatus.deleted,
+                SyncStatus.deletedSynced,
+              ]),
+        )).join([
           innerJoin(ware, ware.uuid.equalsExp(invoiceDetail.wareUuid)),
           leftOuterJoin(color, color.uuid.equalsExp(invoiceDetail.colorUuid)),
           innerJoin(category, category.uuid.equalsExp(ware.categoryUuid)),

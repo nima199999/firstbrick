@@ -53,11 +53,48 @@ class PersonRepository {
     bool includeAddresses = true,
     bool includeLatestAddresses = true,
     bool includeLatestInvoiceType = false,
+  }) =>
+      _getAllPeopleByRole(
+        role,
+        includePhones: includePhones,
+        includeAddresses: includeAddresses,
+        includeLatestAddresses: includeLatestAddresses,
+        includeLatestInvoiceType: includeLatestInvoiceType,
+        rethrowOnError: false,
+      );
+
+  /// Reads all people without converting a database failure into an empty
+  /// result. Incoming-call matching uses this to avoid false "new customer"
+  /// prompts when the local database is temporarily unavailable.
+  Future<List<Person>> getAllPeopleByRoleStrict(
+    String role, {
+    bool includePhones = true,
+    bool includeAddresses = true,
+    bool includeLatestAddresses = true,
+    bool includeLatestInvoiceType = false,
+  }) =>
+      _getAllPeopleByRole(
+        role,
+        includePhones: includePhones,
+        includeAddresses: includeAddresses,
+        includeLatestAddresses: includeLatestAddresses,
+        includeLatestInvoiceType: includeLatestInvoiceType,
+        rethrowOnError: true,
+      );
+
+  Future<List<Person>> _getAllPeopleByRole(
+    String role, {
+    required bool includePhones,
+    required bool includeAddresses,
+    required bool includeLatestAddresses,
+    required bool includeLatestInvoiceType,
+    required bool rethrowOnError,
   }) async {
     final allPersons = await _personDao.getAllPeopleByRole(
       role,
       includePhones: includePhones,
       includeAddresses: includeAddresses,
+      rethrowOnError: rethrowOnError,
     );
     final invoiceAddresses =
         includeLatestAddresses && role == PersonRole.customer

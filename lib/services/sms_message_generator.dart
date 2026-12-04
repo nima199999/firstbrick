@@ -274,8 +274,11 @@ class SmsMessageGenerator {
         ? '\n\nآدرس کارخانه ${displayFactory.name}: $address'
         : '';
     final itemsSection = includeInvoiceItems ? '\nاقلام:\n$items' : '';
+    final factoryTitle = displayFactory.name.trim() == 'کالاهای متفرقه'
+        ? ''
+        : '${displayFactory.name}\n';
     return '"${AppStrings.appTitle}"\n\n'
-        '${displayFactory.name}\n'
+        '$factoryTitle'
         '$itemsSection'
         '$addressLine';
   }

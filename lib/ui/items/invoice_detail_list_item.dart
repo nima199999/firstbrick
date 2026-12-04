@@ -280,13 +280,11 @@ class _InvoiceDetailListItemState extends State<InvoiceDetailListItem> {
                                       context,
                                       cont,
                                       'edit',
-                                      totalSubmitQty,
                                     ),
                                     onDelete: () => _handleItemAction(
                                       context,
                                       cont,
                                       'delete',
-                                      totalSubmitQty,
                                     ),
                                     onReturn:
                                         !cont.selectedInvoice.isTemp &&
@@ -298,7 +296,6 @@ class _InvoiceDetailListItemState extends State<InvoiceDetailListItem> {
                                             context,
                                             cont,
                                             'return',
-                                            totalSubmitQty,
                                           )
                                         : null,
                                   ),
@@ -540,7 +537,6 @@ class _InvoiceDetailListItemState extends State<InvoiceDetailListItem> {
     BuildContext context,
     InvoiceController controller,
     String action,
-    double totalSubmitQty,
   ) async {
     if (action == 'return') {
       await SupplierDialogs.returnInvoiceWare(context, widget.detail);
@@ -551,7 +547,7 @@ class _InvoiceDetailListItemState extends State<InvoiceDetailListItem> {
       return;
     }
     if (action == 'delete') {
-      if (totalSubmitQty > 0) {
+      if (controller.hasRegisteredSupplyFor(widget.detail)) {
         Get.snackbar('امکان حذف نیست', 'برای این کالا ارسال ثبت شده است');
         return;
       }

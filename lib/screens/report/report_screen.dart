@@ -141,18 +141,24 @@ class _ReportScreenState extends State<ReportScreen>
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF315DA9),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Icon(
-                  Icons.bar_chart_rounded,
-                  color: Colors.white,
-                  size: 28,
+              Tooltip(
+                message: 'به‌روزرسانی گزارش',
+                child: GestureDetector(
+                  onTap: _reportController.refreshBankBalance,
+                  child: Container(
+                    width: 48,
+                    height: 48,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF315DA9),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Icon(
+                      Icons.bar_chart_rounded,
+                      color: Colors.white,
+                      size: 28,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: AppDimensions.small),
@@ -344,12 +350,8 @@ class _ReportScreenState extends State<ReportScreen>
     // در گزارش، ماندهٔ بدهکار از تفاضل بدهی‌ها و بستانکاری‌ها به‌دست می‌آید؛
     // مقدار مثبت در اینجا یعنی وضعیت منفی برای نمایش کاربر.
     final resultIsNegative = cont.reportTotalRemain > 0;
-    return GestureDetector(
-      // لمس نتیجه، موجودی بانک را از آخرین پیامک دوباره می‌خواند و سپس
-      // نتیجه‌ی نهایی را با آن محاسبه می‌کند.
-      onTap: _reportController.refreshBankBalance,
-      child: Container(
-        decoration: BoxDecoration(
+    return Container(
+      decoration: BoxDecoration(
           gradient: const LinearGradient(
             colors: [Color(0xFFEAF2FF), Color(0xFFC9DAF4)],
             begin: Alignment.topRight,
@@ -367,10 +369,10 @@ class _ReportScreenState extends State<ReportScreen>
         ),
         margin: const EdgeInsets.symmetric(vertical: AppDimensions.large),
         padding: const EdgeInsets.all(14),
-        child: Row(
-          textDirection: TextDirection.ltr,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
+      child: Row(
+        textDirection: TextDirection.ltr,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
             SizedBox(
               width: 112,
               child: Row(
@@ -406,40 +408,93 @@ class _ReportScreenState extends State<ReportScreen>
             const SizedBox(width: 12),
             _resultDivider(),
             const SizedBox(width: 12),
-            SizedBox(
-              width: 106,
-              height: 82,
-              child: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                  colors: [Color(0xFF356DB9), Color(0xFF1E4D95)],
-                    begin: Alignment.topRight,
-                    end: Alignment.bottomLeft,
-                  ),
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x333A5D91),
-                      blurRadius: 10,
-                      offset: Offset(0, 5),
+            GestureDetector(
+              onTap: () => _showResultAnalysis(cont.reportTotalRemain),
+              child: SizedBox(
+                width: 106,
+                height: 82,
+                child: Container(
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF356DB9), Color(0xFF1E4D95)],
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft,
                     ),
-                  ],
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    resultText,
-                    style: AppTheme.titleLarge(context).copyWith(
-                      color: resultIsNegative
-                          ? const Color(0xFFFF9B9B)
-                          : const Color(0xFF8EE7AA),
-                      fontSize: 21,
-                      fontWeight: FontWeight.w900,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x333A5D91),
+                        blurRadius: 10,
+                        offset: Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      resultText,
+                      style: AppTheme.titleLarge(context).copyWith(
+                        color: resultIsNegative
+                            ? const Color(0xFFFF9B9B)
+                            : const Color(0xFF8EE7AA),
+                        fontSize: 21,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
                   ),
                 ),
               ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showResultAnalysis(int amount) {
+    // reportTotalRemain is calculated as debts - credits, while the result
+    // card describes the account from the opposite (net-result) perspective.
+    final analyzedAmount = -amount;
+    final status = analyzedAmount > 0
+        ? 'بستانکار'
+        : analyzedAmount < 0
+        ? 'بدهکار'
+        : 'تسویه';
+    final amountColor = analyzedAmount < 0
+        ? const Color(0xFFD32F2F)
+        : analyzedAmount > 0
+        ? const Color(0xFF2E8B57)
+        : const Color(0xFF667085);
+    Get.dialog<void>(
+      Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          scrollable: true,
+          title: const Text('نتیجه تحلیل'),
+          content: Text.rich(
+            TextSpan(
+              children: [
+                const TextSpan(
+                  text:
+                      'نتیجه آنالیز حساب شما با توجه به بدهکاران و بستانکاران شما تا این لحظه مبلغ ',
+                ),
+                TextSpan(
+                  text: analyzedAmount.abs().toFormattedString(),
+                  style: TextStyle(
+                    color: amountColor,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                TextSpan(text: ' ریال $status می‌باشد.'),
+              ],
+            ),
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Get.back(),
+              child: const Text('باشه'),
             ),
           ],
         ),
@@ -750,7 +805,18 @@ class _ReportScreenState extends State<ReportScreen>
           : 'ارزش انبار به مانده مثبت اضافه شود',
       child: InkWell(
         borderRadius: BorderRadius.circular(AppDimensions.medium),
-        onTap: () => cont.setIncludeWarehousePurchaseInCredits(!included),
+        onTap: () {
+          cont.setIncludeWarehousePurchaseInCredits(!included);
+          Get.snackbar(
+            'موجودی انبار',
+            included
+                ? 'موجودی انبار از محاسبات کم شد: '
+                    '${cont.warehousePurchaseValue.toFormattedString()} ریال'
+                : 'موجودی انبار به محاسبات اضافه شد: '
+                    '${cont.warehousePurchaseValue.toFormattedString()} ریال',
+            snackPosition: SnackPosition.BOTTOM,
+          );
+        },
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(
@@ -789,35 +855,54 @@ class _ReportScreenState extends State<ReportScreen>
   }
 
   Widget _bankResultStat(ReportController cont) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.34),
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: const Icon(
-              Icons.account_balance_outlined,
-              size: 27,
-              color: Color(0xFF31527F),
-            ),
+    final included = cont.includeBankBalanceInCredits;
+    return Tooltip(
+      message: included
+          ? 'موجودی بانک از نتیجه حذف شود'
+          : 'موجودی بانک به نتیجه اضافه شود',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppDimensions.medium),
+        onTap: () {
+          cont.setIncludeBankBalanceInCredits(!included);
+          Get.snackbar(
+            'موجودی بانک',
+            included ? 'موجودی بانک خاموش شد.' : 'موجودی بانک روشن شد.',
+            snackPosition: SnackPosition.BOTTOM,
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.34),
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: Icon(
+                  Icons.account_balance_outlined,
+                  size: 27,
+                  color: included
+                      ? AppColors.saveLight
+                      : const Color(0xFF5A6C88),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                cont.effectiveBankBalance.toReduceZeroMoneyFormattedString(),
+                style: AppTheme.bodySmall(context).copyWith(
+                  color: const Color(0xFF213557),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            cont.effectiveBankBalance.toReduceZeroMoneyFormattedString(),
-            style: AppTheme.bodySmall(context).copyWith(
-              color: const Color(0xFF213557),
-              fontSize: 14,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -11,6 +11,7 @@ import 'package:khesht/controllers/report_controller.dart';
 import 'package:khesht/controllers/sync_controller.dart';
 import 'package:khesht/models/daily_sales_summary.dart';
 import 'package:khesht/models/person_model.dart';
+import 'package:khesht/services/report_drawer.dart';
 import 'package:intl/intl.dart';
 import 'package:khesht/ui/widgets/app_bar_actions.dart';
 import 'package:khesht/ui/dialogs/backup_dialog.dart';
@@ -25,6 +26,7 @@ import 'package:khesht/utils/strings.dart';
 import 'package:khesht/utils/syncing_progress_status.dart';
 import 'package:khesht/utils/search_history.dart';
 import 'package:khesht/utils/theme.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 
 class CustomerListScreen extends StatefulWidget {
   const CustomerListScreen({Key? key}) : super(key: key);
@@ -49,13 +51,23 @@ class _CustomerListScreenState extends State<CustomerListScreen>
   final GlobalKey _weeklySalesResultCardKey = GlobalKey();
   Worker? _incomingCallRevealWorker;
   late final AnimationController _unknownCustomerPulse;
+  late final Worker _unknownCustomerPulseWorker;
 
   late Future<DailySalesSummary> _dailySalesSnapshot;
   late Future<DailySalesComparison> _dailySalesComparison;
   bool _showDailyInvoiceCustomers = false;
+  bool _showCustomerFilterDetails = false;
+  final Map<String, DateTime?> _customerSettlementDates = {};
+  bool _settlementDatesLoading = false;
+  int _settlementDatesRequest = 0;
   Timer? _customerSearchDebounce;
+  Timer? _dailySalesRevealTimer;
+  bool _dailySalesCardHidden = false;
+  bool _layoutUpdateScheduled = false;
+  bool _scrolledDown = false;
   Future<List<DailySalesCustomer>>? _dailyInvoiceCustomers;
   Future<List<DailySalesDay>>? _weeklySalesDays;
+  int? _expandedWeeklyDayKey;
   bool _restoredScrollOffset = false;
   // Search focus is tracked in a notifier so that focusing/unfocusing the
   // search box only rebuilds the small guard widgets, not the whole screen.
@@ -66,10 +78,24 @@ class _CustomerListScreenState extends State<CustomerListScreen>
   @override
   void initState() {
     super.initState();
+    if (_personController.activeCustomerFilter != CustomerListFilter.all) {
+      unawaited(
+        _personController.setCustomerListFilter(CustomerListFilter.all),
+      );
+    }
     _unknownCustomerPulse = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 650),
-    )..repeat(reverse: true);
+    );
+    final unknownCallPending = _personController.unknownIncomingCallPending;
+    if (unknownCallPending.value) _unknownCustomerPulse.repeat(reverse: true);
+    _unknownCustomerPulseWorker = ever<bool>(unknownCallPending, (pending) {
+      if (pending) {
+        _unknownCustomerPulse.repeat(reverse: true);
+      } else {
+        _unknownCustomerPulse.stop();
+      }
+    });
     WidgetsBinding.instance.addObserver(this);
     _dailySalesSnapshot = _reportController.dailySalesSummary();
     _dailySalesComparison = _reportController.dailySalesComparisonToDate();
@@ -78,7 +104,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
       unawaited(_prepareInitialDataSource());
     }
     _scrollController = ScrollController();
-    _scrollController.addListener(_handleSearchScroll);
+    _scrollController.addListener(_trackScrollDirection);
     _incomingCallRevealWorker = ever<int>(
       _personController.incomingCallRevealVersion,
       (_) => _revealIncomingCallCustomer(),
@@ -87,18 +113,28 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     _lastRequestedQuery = _searchController.text;
     _searchController.addListener(() {
       final query = _searchController.text;
+      if (_isSearchActive) {
+        _hideDailySalesCard();
+      } else {
+        _showDailySalesCardImmediately();
+      }
       // The controller also notifies on cursor/selection changes; only react
       // when the text really changed.
       if (query == _lastRequestedQuery) return;
       _lastRequestedQuery = query;
       _customerSearchDebounce?.cancel();
-      _customerSearchDebounce = Timer(
-        const Duration(milliseconds: 200),
-        () => _personController.filterPersons(query),
-      );
+      // Apply the name filter immediately so the old priority/starred cards
+      // never remain visible while the user is typing. Phone-number matching
+      // keeps its own debounce inside PersonController.
+      unawaited(_personController.filterPersons(query));
     });
     _searchFocusNode.addListener(() {
-      _searchFocused.value = _searchFocusNode.hasFocus;
+      if (_isSearchActive) {
+        _hideDailySalesCard();
+      } else {
+        _showDailySalesCardImmediately();
+      }
+      _scheduleLayoutUpdate();
     });
     _loadSearchHistory();
   }
@@ -170,15 +206,21 @@ class _CustomerListScreenState extends State<CustomerListScreen>
       setState(() {
         _searchHistory
           ..clear()
-          ..addAll(history.take(3));
+          ..addAll(history.take(5));
       });
     }
   }
 
-  double get _searchHistoryExtent =>
-      _searchFocusNode.hasFocus && _searchHistory.isNotEmpty
-      ? (_searchHistory.length > 3 ? 3 : _searchHistory.length) * 42.0 + 7
-      : 0;
+  double get _searchHistoryExtent {
+    if (!_searchFocusNode.hasFocus || _searchHistory.isEmpty) return 0;
+    // SearchHistoryList's horizontal layout is 53px tall plus its 7px
+    // bottom margin. Keep the delegate extent identical to the child extent;
+    // otherwise SliverPersistentHeader can report invalid geometry.
+    return 60.0;
+  }
+
+  bool get _isSearchActive =>
+      _searchFocusNode.hasFocus || _searchController.text.trim().isNotEmpty;
 
   void _finishSearch() {
     SearchHistoryStore.add('customers', _searchController.text).then((_) {
@@ -187,23 +229,134 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     _searchFocusNode.unfocus();
   }
 
-  void _handleSearchScroll() {
-    if (_searchFocusNode.hasFocus) _finishSearch();
-    if (_scrollController.hasClients &&
-        _scrollController.position.userScrollDirection ==
-            ScrollDirection.reverse &&
-        !_personController.hasPendingUnknownIncomingCallNumber) {
-      _personController.cancelIncomingCallOperations();
+  void _hideDailySalesCard() {
+    _dailySalesRevealTimer?.cancel();
+    _dailySalesRevealTimer = null;
+    if (_dailySalesCardHidden || !mounted) return;
+    _dailySalesCardHidden = true;
+    _scheduleLayoutUpdate();
+  }
+
+  void _scheduleDailySalesCardReveal() {
+    _dailySalesRevealTimer?.cancel();
+    _dailySalesRevealTimer = null;
+    if (!mounted || _isSearchActive) return;
+
+    _dailySalesRevealTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted || _isSearchActive) return;
+      _dailySalesCardHidden = false;
+      _scheduleLayoutUpdate();
+    });
+  }
+
+  void _showDailySalesCardImmediately() {
+    _dailySalesRevealTimer?.cancel();
+    _dailySalesRevealTimer = null;
+    if (!mounted || _isSearchActive || !_dailySalesCardHidden) return;
+    _dailySalesCardHidden = false;
+    _scheduleLayoutUpdate();
+  }
+
+  void _scheduleLayoutUpdate() {
+    if (!mounted || _layoutUpdateScheduled) return;
+    _layoutUpdateScheduled = true;
+    final anchor = _visibleCustomerAnchor();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _layoutUpdateScheduled = false;
+      if (!mounted) return;
+      _searchFocused.value = _searchFocusNode.hasFocus;
+      setState(() {});
+      if (anchor != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted ||
+              !_scrollController.hasClients ||
+              _scrollController.position.isScrollingNotifier.value) {
+            return;
+          }
+          final card = _activeRenderObject(anchor.key.currentContext);
+          if (card is! RenderBox || !card.hasSize) return;
+          final delta = card.localToGlobal(Offset.zero).dy - anchor.top;
+          if (delta.abs() < 0.5) return;
+          final position = _scrollController.position;
+          _scrollController.jumpTo(
+            (position.pixels + delta).clamp(
+              position.minScrollExtent,
+              position.maxScrollExtent,
+            ),
+          );
+        });
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  ({GlobalKey key, double top})? _visibleCustomerAnchor() {
+    if (!_scrollController.hasClients ||
+        _scrollController.offset <= 0 ||
+        _scrollController.position.isScrollingNotifier.value) {
+      return null;
     }
-    _dismissOffscreenIncomingCallCards();
-    if (!_showDailyInvoiceCustomers || !_scrollController.hasClients) return;
-    if (_scrollController.position.userScrollDirection !=
+    // Search history, the sales card and its expanded report change the
+    // height above the list. Keep a visible customer in place when they do.
+    final headerBottom =
+        MediaQuery.paddingOf(context).top + 58 + 76 + _searchHistoryExtent;
+    final screenBottom = MediaQuery.sizeOf(context).height;
+    for (final key in _customerCardKeys.values) {
+      final card = _activeRenderObject(key.currentContext);
+      if (card is! RenderBox || !card.hasSize) continue;
+      final top = card.localToGlobal(Offset.zero).dy;
+      if (top < screenBottom && top + card.size.height > headerBottom) {
+        return (key: key, top: top);
+      }
+    }
+    return null;
+  }
+
+  void _trackScrollDirection() {
+    if (_scrollController.position.userScrollDirection ==
         ScrollDirection.reverse) {
+      _scrolledDown = true;
+    }
+  }
+
+  void _handleScrollEnd() {
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final direction = position.userScrollDirection;
+    // Hiding the keyboard or changing card heights during a drag changes the
+    // viewport while it is still scrolling.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_scrollController.hasClients ||
+          _scrollController.position != position ||
+          position.isScrollingNotifier.value) {
+        return;
+      }
+      if (direction != ScrollDirection.idle && _isSearchActive) {
+        _hideDailySalesCard();
+        _scheduleDailySalesCardReveal();
+        if (_searchFocusNode.hasFocus) _finishSearch();
+      }
+      if (_scrolledDown &&
+          !_personController.hasPendingUnknownIncomingCallNumber) {
+        _personController.cancelIncomingCallOperations();
+      }
+      _scrolledDown = false;
+      _handleScrollSettled(direction);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _handleScrollSettled(ScrollDirection direction) {
+    _dismissOffscreenIncomingCallCards();
+    if (!_showDailyInvoiceCustomers ||
+        direction != ScrollDirection.reverse) {
       return;
     }
 
-    final resultCardContext = _weeklySalesResultCardKey.currentContext;
-    final renderObject = resultCardContext?.findRenderObject();
+    final renderObject = _activeRenderObject(
+      _weeklySalesResultCardKey.currentContext,
+    );
     if (renderObject is! RenderBox || !renderObject.hasSize) return;
 
     final resultCardBottom = renderObject.localToGlobal(
@@ -211,11 +364,11 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     );
     final pinnedHeaderBottom = MediaQuery.paddingOf(context).top + 58 + 76;
     if (resultCardBottom.dy <= pinnedHeaderBottom && mounted) {
-      setState(() {
-        _showDailyInvoiceCustomers = false;
-        _dailyInvoiceCustomers = null;
-        _weeklySalesDays = null;
-      });
+      _showDailyInvoiceCustomers = false;
+      _dailyInvoiceCustomers = null;
+      _weeklySalesDays = null;
+      _expandedWeeklyDayKey = null;
+      _scheduleLayoutUpdate();
     }
   }
 
@@ -236,8 +389,9 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     for (final person in activeCustomers) {
       final uuid = person.uuid;
       if (uuid == null || uuid.isEmpty) continue;
-      final renderObject = _customerCardKeys[uuid]?.currentContext
-          ?.findRenderObject();
+      final renderObject = _activeRenderObject(
+        _customerCardKeys[uuid]?.currentContext,
+      );
       if (renderObject is! RenderBox || !renderObject.hasSize) continue;
       final top = renderObject.localToGlobal(Offset.zero).dy;
       final bottom = top + renderObject.size.height;
@@ -280,7 +434,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         );
         return;
       }
-      final renderObject = cardContext.findRenderObject();
+      final renderObject = _activeRenderObject(cardContext);
       if (renderObject is! RenderBox || !renderObject.hasSize) return;
       final top = renderObject.localToGlobal(Offset.zero).dy;
       final bottom = top + renderObject.size.height;
@@ -294,6 +448,17 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         alignment: 0.12,
       );
     });
+  }
+
+  RenderObject? _activeRenderObject(BuildContext? buildContext) {
+    if (buildContext == null || !buildContext.mounted) return null;
+    try {
+      return buildContext.findRenderObject();
+    } on FlutterError {
+      // A keyed sliver child can be deactivated between reading currentContext
+      // and this call while search results are being rebuilt.
+      return null;
+    }
   }
 
   @override
@@ -319,9 +484,6 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     setState(() {
       _dailySalesSnapshot = salesSnapshot;
       _dailySalesComparison = salesComparison;
-      _dailyInvoiceCustomers = _showDailyInvoiceCustomers
-          ? _reportController.dailyInvoiceCustomers()
-          : null;
       _weeklySalesDays = _showDailyInvoiceCustomers
           ? _reportController.dailySalesByCurrentMonth()
           : null;
@@ -347,9 +509,11 @@ class _CustomerListScreenState extends State<CustomerListScreen>
   @override
   void dispose() {
     // TODO: implement dispose
+    _unknownCustomerPulseWorker.dispose();
     _unknownCustomerPulse.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _customerSearchDebounce?.cancel();
+    _dailySalesRevealTimer?.cancel();
     _incomingCallRevealWorker?.dispose();
     _scrollController.dispose();
     _searchController.dispose();
@@ -367,51 +531,83 @@ class _CustomerListScreenState extends State<CustomerListScreen>
               color: const Color(0xFFEAF0FF),
               child: RefreshIndicator(
                 onRefresh: () => _personController.loadCustomers(force: true),
-                child: CustomScrollView(
-                  controller: _scrollController,
-                  cacheExtent: 220,
-                  physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
-                  ),
-                  slivers: [
-                    SliverPersistentHeader(
-                      pinned: true,
-                      delegate: _CustomerPinnedHeaderDelegate(
-                        extent: MediaQuery.paddingOf(context).top + 58 + 76,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [_modernHeader(context), _buildSearchBox()],
+                child: NotificationListener<ScrollEndNotification>(
+                  onNotification: (notification) {
+                    if (notification.depth == 0) _handleScrollEnd();
+                    return false;
+                  },
+                  child: CustomScrollView(
+                    controller: _scrollController,
+                    cacheExtent: 220,
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
+                    ),
+                    slivers: [
+                      SliverPersistentHeader(
+                        pinned: true,
+                        delegate: _CustomerPinnedHeaderDelegate(
+                          extent:
+                              MediaQuery.paddingOf(context).top +
+                              58 +
+                              76 +
+                              _searchHistoryExtent,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _modernHeader(context),
+                              _buildSearchBox(),
+                              if (_searchHistoryExtent > 0)
+                                SearchHistoryList(
+                                  history: _searchHistory,
+                                  onSelected: _selectSearchHistory,
+                                  horizontal: true,
+                                ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: ValueListenableBuilder<bool>(
-                        valueListenable: _searchFocused,
-                        builder: (context, _, __) => _searchHistoryExtent > 0
-                            ? SearchHistoryList(
-                                history: _searchHistory,
-                                onSelected: _selectSearchHistory,
-                              )
-                            : const SizedBox.shrink(),
+                      SliverToBoxAdapter(child: _buildBackupBanner()),
+                      SliverOffstage(
+                        offstage:
+                            _searchFocused.value || _dailySalesCardHidden,
+                        // Keep completed sales futures mounted during search
+                        // so revealing the card does not resize it twice.
+                        sliver: SliverToBoxAdapter(
+                          child: GetBuilder<PersonController>(
+                            id: AppGetxId.peopleList,
+                            builder: (controller) => Column(
+                              children: [
+                                controller.activeCustomerFilter ==
+                                        CustomerListFilter.all
+                                    ? _dailySalesCard()
+                                    : _customerFilterSummaryCard(controller),
+                                if (_showDailyInvoiceCustomers &&
+                                    controller.activeCustomerFilter ==
+                                        CustomerListFilter.all)
+                                  _dailySalesCustomersPanel(),
+                                if (_showCustomerFilterDetails &&
+                                    controller.activeCustomerFilter !=
+                                        CustomerListFilter.all)
+                                  _customerFilterDetailsPanel(controller),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                    SliverToBoxAdapter(child: _buildBackupBanner()),
-                    SliverToBoxAdapter(child: _dailySalesCard()),
-                    if (_showDailyInvoiceCustomers)
-                      SliverToBoxAdapter(child: _dailySalesCustomersPanel()),
-                    // Only the customer list listens to list updates; the
-                    // app bar, search box and sales card are no longer rebuilt
-                    // on every filter / priority change.
-                    GetBuilder<PersonController>(
-                      id: AppGetxId.peopleList,
-                      builder: (cont) =>
-                          _buildCustomerSliver(cont.filteredPersons),
-                    ),
-                  ],
+                      // Only the customer list listens to list updates; the
+                      // app bar, search box and sales card are no longer rebuilt
+                      // on every filter / priority change.
+                      GetBuilder<PersonController>(
+                        id: AppGetxId.peopleList,
+                        builder: (cont) =>
+                            _buildCustomerSliver(cont.filteredPersons),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-    );
+        ),
+  );
   }
 
   Widget _modernHeader(BuildContext context) {
@@ -514,18 +710,24 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         child: Center(child: Text(AppStrings.customerNotFound)),
       );
     }
-    Map<Object?, int>? indexByUuid;
+    Map<Object, int>? indexByUuid;
     return SliverPadding(
       padding: const EdgeInsets.only(bottom: 22),
       sliver: SliverList(
         delegate: SliverChildBuilderDelegate(
           (context, index) {
             final person = customers[index];
-            final customerKey = person.uuid == null
+            final uuid = person.uuid?.trim();
+            final customerKey = uuid == null || uuid.isEmpty
                 ? null
                 : (_customerCardKeys[person.uuid!] ??= GlobalKey());
             return _SearchTapGuard(
-              key: ValueKey(person.uuid),
+              // A null uuid is intentionally left unkeyed. Using
+              // ValueKey(null) for multiple rows causes SliverList to reuse
+              // the same element for different customers during a search.
+              key: uuid == null || uuid.isEmpty
+                  ? null
+                  : ValueKey<String>('customer:$uuid'),
               focused: _searchFocused,
               onTapWhileSearching: _finishSearch,
               child: CustomerListItem(
@@ -545,7 +747,9 @@ class _CustomerListScreenState extends State<CustomerListScreen>
           findChildIndexCallback: (key) {
             if (key is! ValueKey) return null;
             indexByUuid ??= {
-              for (var i = 0; i < customers.length; i++) customers[i].uuid: i,
+              for (var i = 0; i < customers.length; i++)
+                if (customers[i].uuid?.trim().isNotEmpty == true)
+                  'customer:${customers[i].uuid!.trim()}': i,
             };
             return indexByUuid![key.value];
           },
@@ -680,12 +884,21 @@ class _CustomerListScreenState extends State<CustomerListScreen>
           controller: _searchController,
           focusNode: _searchFocusNode,
           textDirection: ui.TextDirection.rtl,
+          textAlign: TextAlign.right,
+          textAlignVertical: TextAlignVertical.center,
+          maxLines: 1,
+          minLines: 1,
           onSubmitted: (_) => _finishSearch(),
           decoration: InputDecoration(
+            isDense: true,
             hintStyle: const TextStyle(
               color: Color(0xFF8995A6),
               fontSize: 13,
               fontWeight: FontWeight.w600,
+            ),
+            suffixIconConstraints: const BoxConstraints.tightFor(
+              width: 48,
+              height: 48,
             ),
             suffixIcon: ValueListenableBuilder<TextEditingValue>(
               valueListenable: _searchController,
@@ -710,10 +923,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
               ),
             ),
             border: InputBorder.none,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 15,
-              vertical: 16,
-            ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 15),
           ),
         ),
       ),
@@ -802,6 +1012,437 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         ],
       ),
     );
+  }
+
+  Widget _customerFilterSummaryCard(PersonController controller) {
+    final customers = controller.filteredPersons;
+    final filter = controller.activeCustomerFilter;
+    late final String title;
+    late final List<({String title, int value, Color color})> metrics;
+    String? overdueDaysLabel;
+
+    switch (filter) {
+      case CustomerListFilter.debtors:
+        final totalDebt = customers.fold<int>(
+          0,
+          (total, customer) => total + customer.summary.remain,
+        );
+        final largestDebtor = customers.isEmpty
+            ? null
+            : customers.reduce(
+                (first, second) =>
+                    first.summary.remain >= second.summary.remain
+                    ? first
+                    : second,
+              );
+        overdueDaysLabel = _overdueDaysLabel(
+          largestDebtor == null
+              ? null
+              : _customerSettlementDates[largestDebtor.uuid],
+        );
+        metrics = [
+          (
+            title: 'تعداد',
+            value: customers.length,
+            color: const Color(0xFFD52727),
+          ),
+          (
+            title: 'جمع مبلغ',
+            value: totalDebt ~/ 10000000,
+            color: const Color(0xFFD52727),
+          ),
+          (
+            title: 'بیشترین معوقه',
+            value: (largestDebtor?.summary.remain ?? 0) ~/ 10000000,
+            color: const Color(0xFFB51F1F),
+          ),
+        ];
+        title = 'بدهکاران';
+        break;
+      case CustomerListFilter.creditors:
+        final totalCredit = customers.fold<int>(
+          0,
+          (total, customer) => total + customer.summary.remain.abs(),
+        );
+        final largestCreditor = customers.isEmpty
+            ? null
+            : customers.reduce(
+                (first, second) =>
+                    first.summary.remain.abs() >= second.summary.remain.abs()
+                    ? first
+                    : second,
+              );
+        overdueDaysLabel = _overdueDaysLabel(
+          largestCreditor == null
+              ? null
+              : _customerSettlementDates[largestCreditor.uuid],
+        );
+        metrics = [
+          (
+            title: 'تعداد',
+            value: customers.length,
+            color: const Color(0xFF16834A),
+          ),
+          (
+            title: 'جمع مبلغ',
+            value: totalCredit ~/ 10000000,
+            color: const Color(0xFF16834A),
+          ),
+          (
+            title: 'بیشترین معوقه',
+            value: (largestCreditor?.summary.remain.abs() ?? 0) ~/ 10000000,
+            color: const Color(0xFF12683B),
+          ),
+        ];
+        title = 'بستانکاران';
+        break;
+      case CustomerListFilter.undelivered:
+        final totalAmount = customers.fold<int>(
+          0,
+          (total, customer) => total + customer.summary.notDeliveredAmount,
+        );
+        final totalWeight = customers.fold<int>(
+          0,
+          (total, customer) => total + customer.summary.notDeliveredWeight,
+        );
+        metrics = [
+          (
+            title: 'تعداد',
+            value: customers.length,
+            color: const Color(0xFFB76A00),
+          ),
+          (
+            title: 'جمع مبلغ',
+            value: totalAmount ~/ 10000000,
+            color: const Color(0xFFB76A00),
+          ),
+          (
+            title: 'جمع وزن',
+            value: totalWeight,
+            color: const Color(0xFF8F5300),
+          ),
+        ];
+        title = 'بارهای ارسال‌نشده';
+        break;
+      case CustomerListFilter.all:
+        return _dailySalesCard();
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(17, 2, 17, 9),
+      padding: const EdgeInsets.fromLTRB(10, 9, 10, 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF2F6FF),
+        borderRadius: BorderRadius.circular(23),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x280A2342),
+            blurRadius: 8,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                title,
+                style: const TextStyle(
+                  color: Color(0xFF121B2C),
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            height: 1,
+            color: const Color(0xFFC7D0DF),
+          ),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 132,
+            child: Row(
+              textDirection: ui.TextDirection.rtl,
+              children: [
+                for (var index = 0; index < metrics.length; index++) ...[
+                  if (index > 0)
+                    Container(
+                      width: 1,
+                      height: 124,
+                      color: const Color(0xFFB7C8E5),
+                    ),
+                  Expanded(
+                    child: index == 1
+                        ? InkWell(
+                            onTap: () {
+                              if (_searchFocusNode.hasFocus) {
+                                _finishSearch();
+                                return;
+                              }
+                              setState(() {
+                                _showCustomerFilterDetails =
+                                    !_showCustomerFilterDetails;
+                              });
+                              if (_showCustomerFilterDetails) {
+                                unawaited(
+                                  _loadCustomerSettlementDates(
+                                    controller.filteredPersons,
+                                  ),
+                                );
+                              }
+                            },
+                            child: _dailySummaryMetric(
+                              title: metrics[index].title,
+                              value: metrics[index].value,
+                              color: metrics[index].color,
+                              suffix: '',
+                              showArrow: true,
+                              arrowUp: _showCustomerFilterDetails,
+                              showTitleDivider: false,
+                            ),
+                          )
+                        : _dailySummaryMetric(
+                            title: metrics[index].title,
+                            value: metrics[index].value,
+                            color: metrics[index].color,
+                            suffix: '',
+                            subtitle: index == 2 ? overdueDaysLabel : null,
+                            showTitleDivider: index == 0,
+                          ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _overdueDaysLabel(DateTime? date) {
+    if (date == null) return _customerDigits('0 روز');
+    final today = DateTime.now();
+    final todayStart = DateTime(today.year, today.month, today.day);
+    final dateStart = DateTime(date.year, date.month, date.day);
+    final days = todayStart.difference(dateStart).inDays;
+    return _customerDigits('${days < 0 ? 0 : days} روز');
+  }
+
+  Future<void> _loadCustomerSettlementDates(
+    Iterable<Person> customers,
+  ) async {
+    final pending = customers
+        .where((customer) => customer.uuid?.isNotEmpty == true)
+        .where((customer) => !_customerSettlementDates.containsKey(customer.uuid))
+        .toList();
+    if (pending.isEmpty || !mounted) return;
+
+    final request = ++_settlementDatesRequest;
+    setState(() => _settlementDatesLoading = true);
+    final through = Jalali.now();
+    await Future.wait(
+      pending.map((customer) async {
+        final uuid = customer.uuid!;
+        try {
+          // The customer list keeps lightweight Person objects. Always read
+          // the latest pays/invoices here so a previous profile visit or a
+          // stale list snapshot cannot hide an existing settlement date.
+          final reports = await _personController.createReport(
+            customer,
+            refresh: true,
+          );
+          final settlement = ReportDrawer.lastSettlement(
+            reports,
+            through: through,
+          );
+          _customerSettlementDates[uuid] = settlement?.date;
+        } catch (error, stackTrace) {
+          debugPrint('Settlement date load failed for $uuid: $error');
+          debugPrintStack(stackTrace: stackTrace);
+          _customerSettlementDates[uuid] = null;
+        }
+      }),
+    );
+    if (!mounted || request != _settlementDatesRequest) return;
+    setState(() => _settlementDatesLoading = false);
+  }
+
+  Widget _customerFilterDetailsPanel(PersonController controller) {
+    final filter = controller.activeCustomerFilter;
+    final customers = controller.filteredPersons.toList()
+      ..sort((first, second) {
+        final firstDate = _customerFilterDetailDate(first, filter);
+        final secondDate = _customerFilterDetailDate(second, filter);
+        if (firstDate == null && secondDate != null) return 1;
+        if (firstDate != null && secondDate == null) return -1;
+        if (firstDate != null && secondDate != null) {
+          final dateOrder = firstDate.compareTo(secondDate);
+          if (dateOrder != 0) return dateOrder;
+        }
+        final firstAmount = _customerFilterDetailAmount(first, filter);
+        final secondAmount = _customerFilterDetailAmount(second, filter);
+        return secondAmount.compareTo(firstAmount);
+      });
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(17, 0, 17, 9),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFF),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFD3DDEB)),
+      ),
+      child: Column(
+        children: [
+          const Divider(height: 1),
+          if (_settlementDatesLoading)
+            const LinearProgressIndicator(minHeight: 2),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(14, 10, 14, 6),
+            child: Row(
+              textDirection: ui.TextDirection.rtl,
+              children: [
+                Expanded(
+                  child: Text(
+                    'فهرست مشتریان',
+                    style: TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                ),
+                SizedBox(
+                  width: 92,
+                  child: Text(
+                    'تاریخ آخرین تسویه',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Color(0xFF6D7890),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 82,
+                  child: Text(
+                    'مبلغ',
+                    textAlign: TextAlign.left,
+                    style: TextStyle(
+                      color: Color(0xFF6D7890),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (customers.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: Text('موردی برای نمایش وجود ندارد'),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: customers.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (context, index) {
+                final customer = customers[index];
+                final amount = _customerFilterDetailAmount(customer, filter);
+                final date = _customerFilterDetailDate(customer, filter);
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  child: Row(
+                    textDirection: ui.TextDirection.rtl,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          customer.name.trim().isEmpty
+                              ? 'بدون نام'
+                              : customer.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            color: Color(0xFF20304A),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 92,
+                        child: Text(
+                          AppDate.shortDate(date),
+                          maxLines: 1,
+                          softWrap: false,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFF6D7890),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 82,
+                        child: Text(
+                          _customerDigits(
+                            _number.format(amount ~/ 10000000),
+                          ),
+                          textAlign: TextAlign.left,
+                          style: const TextStyle(
+                            color: Color(0xFF20304A),
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  int _customerFilterDetailAmount(
+    Person customer,
+    CustomerListFilter filter,
+  ) {
+    switch (filter) {
+      case CustomerListFilter.debtors:
+      case CustomerListFilter.creditors:
+        return customer.summary.remain.abs();
+      case CustomerListFilter.undelivered:
+        return customer.summary.notDeliveredAmount;
+      case CustomerListFilter.all:
+        return 0;
+    }
+  }
+
+  DateTime? _customerFilterDetailDate(
+    Person customer,
+    CustomerListFilter filter,
+  ) {
+    switch (filter) {
+      case CustomerListFilter.debtors:
+        return _customerSettlementDates[customer.uuid];
+      case CustomerListFilter.creditors:
+        return _customerSettlementDates[customer.uuid];
+      case CustomerListFilter.undelivered:
+        return customer.summary.lastSell;
+      case CustomerListFilter.all:
+        return null;
+    }
   }
 
   Widget _dailySalesCard() {
@@ -901,16 +1542,13 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                                       _showDailyInvoiceCustomers =
                                           showInvoiceCustomers;
                                       if (showInvoiceCustomers) {
-                                        _dailyInvoiceCustomers =
-                                            _reportController
-                                                .dailyInvoiceCustomers();
                                         _weeklySalesDays = _reportController
                                             .dailySalesByCurrentMonth();
                                       }
                                     });
                                   },
                                   child: _dailySummaryMetric(
-                                    title: 'فاکتور',
+                                    title: 'روزهای هفته',
                                     value: summary.invoiceCount,
                                     color: const Color(0xFF245DCE),
                                     suffix: '',
@@ -980,7 +1618,9 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     required int value,
     required Color color,
     required String suffix,
+    String? subtitle,
     bool showArrow = false,
+    bool? arrowUp,
     bool showTitleDivider = false,
   }) {
     return Column(
@@ -1010,9 +1650,18 @@ class _CustomerListScreenState extends State<CustomerListScreen>
             fontWeight: FontWeight.w900,
           ),
         ),
+        if (subtitle != null)
+          Text(
+            subtitle,
+            style: const TextStyle(
+              color: Color(0xFF6D7890),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
         if (showArrow)
           Icon(
-            _showDailyInvoiceCustomers
+            (arrowUp ?? _showDailyInvoiceCustomers)
                 ? Icons.keyboard_arrow_up
                 : Icons.keyboard_arrow_down,
             size: 18,
@@ -1148,97 +1797,57 @@ class _CustomerListScreenState extends State<CustomerListScreen>
 
   Widget _dailySalesCustomersPanel() {
     final number = _number;
-    return FutureBuilder<List<DailySalesCustomer>>(
-      future: _dailyInvoiceCustomers,
+    return FutureBuilder<List<DailySalesDay>>(
+      future: _weeklySalesDays,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const LinearProgressIndicator(minHeight: 2);
         }
         if (snapshot.hasError) {
-          return const Text('فهرست خرید امروز بارگذاری نشد');
+          return const Text('فهرست روزهای هفته بارگذاری نشد');
         }
-        final customers = snapshot.data ?? const <DailySalesCustomer>[];
+        final now = DateTime.now();
+        final todayStart = DateTime(now.year, now.month, now.day);
+        final days = (snapshot.data ?? const <DailySalesDay>[]).toList()
+          ..sort((a, b) {
+            int distanceFromToday(DateTime date) {
+              final day = DateTime(date.year, date.month, date.day);
+              if (day == todayStart) return 0;
+              if (day.isBefore(todayStart)) {
+                return todayStart.difference(day).inDays;
+              }
+              return 100 + day.difference(todayStart).inDays;
+            }
+
+            return distanceFromToday(a.date).compareTo(
+              distanceFromToday(b.date),
+            );
+          });
         return Column(
           children: [
             const Divider(),
-            _dailyInvoicesHeader(),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  'گزارش روزهای هفته (شنبه تا جمعه)',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
             _customerSalesHeader(),
-            if (customers.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('امروز فاکتوری ثبت نشده است'),
-              )
-            else
-              for (final customer in customers)
-                _customerSalesTile(customer, number),
-            const Divider(),
-            FutureBuilder<List<DailySalesDay>>(
-              future: _weeklySalesDays,
-              builder: (context, weeklySnapshot) {
-                if (weeklySnapshot.connectionState == ConnectionState.waiting) {
-                  return const LinearProgressIndicator(minHeight: 2);
-                }
-                if (weeklySnapshot.hasError) {
-                  return const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text('فهرست فاکتورهای هفته بارگذاری نشد'),
-                  );
-                }
-                final allDays = weeklySnapshot.data ?? const <DailySalesDay>[];
-                final daysWithInvoices = allDays
-                    .where(
-                      (day) =>
-                          day.customers.isNotEmpty ||
-                          day.sales != 0 ||
-                          day.profit != 0,
-                    )
-                    .toList();
-                final days = daysWithInvoices.isNotEmpty
-                    ? daysWithInvoices.take(7).toList()
-                    : allDays
-                          .where((day) {
-                            final now = DateTime.now();
-                            return day.date.year == now.year &&
-                                day.date.month == now.month &&
-                                day.date.day == now.day;
-                          })
-                          .take(1)
-                          .toList();
-                final totalSales = allDays.fold<int>(
+            for (final day in days) _weeklySalesDayTile(day, number),
+            _weeklySalesResultCard(
+              totalSales: days.fold<int>(
                   0,
                   (total, day) => total + day.sales,
-                );
-                final totalProfit = allDays.fold<int>(
+              ),
+              totalProfit: days.fold<int>(
                   0,
                   (total, day) => total + day.profit,
-                );
-                return Column(
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          'فروش و سود هفته جاری (شنبه تا جمعه)',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                    for (final day in days) _weeklySalesDayTile(day, number),
-                    _weeklySalesResultCard(
-                      totalSales: totalSales,
-                      totalProfit: totalProfit,
-                      number: number,
-                    ),
-                  ],
-                );
-              },
+              ),
+              number: number,
             ),
           ],
         );
@@ -1292,7 +1901,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
             ),
           ),
           const SizedBox(width: 9),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1334,19 +1943,22 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         children: [
           const Expanded(
             child: Text(
-              'روز / مشتری',
+              'نام مشتری',
               textAlign: TextAlign.right,
               style: TextStyle(fontWeight: FontWeight.w900),
             ),
           ),
-          const SizedBox(
+          SizedBox(
             width: 78,
-            child: Text(
-              'فروش',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Color(0xFF245DCE),
-                fontWeight: FontWeight.w900,
+            child: Transform.translate(
+              offset: Offset(-30, 0),
+              child: Text(
+                'مبلغ خرید',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xFF245DCE),
+                  fontWeight: FontWeight.w900,
+                ),
               ),
             ),
           ),
@@ -1354,7 +1966,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
             width: 78,
             child: Text(
               'سود',
-              textAlign: TextAlign.center,
+              textAlign: TextAlign.left,
               style: TextStyle(
                 color: Color(0xFF16A64A),
                 fontWeight: FontWeight.w900,
@@ -1368,110 +1980,165 @@ class _CustomerListScreenState extends State<CustomerListScreen>
 
   Widget _customerSalesTile(DailySalesCustomer customer, NumberFormat number) {
     final sales = _scaledCustomerAmount(customer.sales, number);
-    final profit = _scaledCustomerAmount(customer.profit, number);
+    final profit = _scaledCustomerAmount(
+      customer.profit,
+      number,
+      fractionDigits: 1,
+    );
     final profitPrefix = customer.profit < 0 ? '−' : '';
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-      child: Row(
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: Color(0xFFE2E7EF), width: 1),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(right: 16, top: 7, bottom: 7),
+        child: Row(
         textDirection: ui.TextDirection.rtl,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            child: Text(
-              customer.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-          SizedBox(
-            width: 78,
-            child: Text(
-              sales,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Color(0xFF245DCE),
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: SizedBox(
+                  height: 24,
+                  child: Text(
+                    customer.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
               ),
             ),
           ),
           SizedBox(
             width: 78,
-            child: Text(
-              '$profitPrefix$profit',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: customer.profit < 0
-                    ? const Color(0xFFD52727)
-                    : const Color(0xFF16A64A),
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
+            height: 24,
+            child: Center(
+              child: Transform.translate(
+                offset: const Offset(0, 0),
+                child: Text(
+                  sales,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xFF245DCE),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 78,
+            height: 24,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '$profitPrefix$profit',
+                textAlign: TextAlign.left,
+                style: TextStyle(
+                  color: customer.profit < 0
+                      ? const Color(0xFFD52727)
+                      : const Color(0xFF16A64A),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ),
         ],
+        ),
       ),
     );
   }
 
-  String _scaledCustomerAmount(int amount, NumberFormat number) {
+  String _scaledCustomerAmount(
+    int amount,
+    NumberFormat number, {
+    int fractionDigits = 2,
+  }) {
+    if (amount == 0) return '0';
     final scaled = amount.abs() / 10000000;
     if (scaled < 1) {
-      return _customerDigits(scaled.toStringAsFixed(2).replaceAll('.', '٫'));
+      return _customerDigits(
+        scaled.toStringAsFixed(fractionDigits).replaceAll('.', '٫'),
+      );
     }
     return _customerDigits(number.format(amount.abs() ~/ 10000000));
   }
 
   Widget _weeklySalesDayTile(DailySalesDay day, NumberFormat number) {
     final sales = _scaledCustomerAmount(day.sales, number);
-    final profit = _scaledCustomerAmount(day.profit, number);
+    final profit = _scaledCustomerAmount(
+      day.profit,
+      number,
+      fractionDigits: 1,
+    );
     final profitPrefix = day.profit < 0 ? '−' : '';
     final profitColor = day.profit < 0
         ? const Color(0xFFD52727)
         : const Color(0xFF16A64A);
+    final now = DateTime.now();
+    final isToday = day.date.year == now.year &&
+        day.date.month == now.month &&
+        day.date.day == now.day;
+    final dayKey = day.date.millisecondsSinceEpoch;
+    final isExpanded = _expandedWeeklyDayKey == dayKey;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       elevation: 0,
-      color: const Color(0xFFFFFBF4),
-      child: Padding(
+      color: isToday ? const Color(0xFFDCEBFF) : const Color(0xFFFFFBF4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(4),
+        side: BorderSide(
+          color: isToday ? const Color(0xFF5B8FE8) : Colors.transparent,
+          width: isToday ? 1.4 : 0,
+        ),
+      ),
+      child: InkWell(
+        onTap: () => setState(() {
+          _expandedWeeklyDayKey = isExpanded ? null : dayKey;
+        }),
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          textDirection: ui.TextDirection.rtl,
+        child: Column(
           children: [
-            Expanded(
-              child: Text(
-                '${AppDate.weekdayName(day.date)} ${AppDate.shortDate(day.date)}',
-                textAlign: TextAlign.right,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-            ),
-            SizedBox(
-              width: 78,
-              child: Text(
-                sales,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF245DCE),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+            Row(
+              textDirection: ui.TextDirection.rtl,
+              children: [
+                Expanded(
+                  child: Text(
+                    '${AppDate.weekdayName(day.date)} ${AppDate.shortDate(day.date)}${isToday ? ' (امروز)' : ''}',
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
-              ),
+                SizedBox(width: 78, child: Text(sales, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF245DCE), fontSize: 13, fontWeight: FontWeight.w800))),
+                SizedBox(width: 78, child: Text('$profitPrefix$profit', textAlign: TextAlign.left, style: TextStyle(color: profitColor, fontSize: 13, fontWeight: FontWeight.w800))),
+              ],
             ),
-            SizedBox(
-              width: 78,
-              child: Text(
-                '$profitPrefix$profit',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: profitColor,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
+            if (isExpanded) ...[
+              const Divider(color: Color(0xFFE2E7EF), height: 1),
+              const SizedBox(height: 8),
+              if (day.customers.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text('برای این روز خریدی ثبت نشده است'),
+                )
+              else
+                for (final customer in day.customers)
+                  _customerSalesTile(customer, number),
+            ],
           ],
         ),
+      ),
       ),
     );
   }
@@ -1552,7 +2219,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                 child: _weeklyResultMetric(
                   title: 'جمع سود',
                   value:
-                      '$profitPrefix${_scaledCustomerAmount(totalProfit, number)}',
+                      '$profitPrefix${_scaledCustomerAmount(totalProfit, number, fractionDigits: 1)}',
                   color: totalProfit < 0
                       ? const Color(0xFFD52727)
                       : const Color(0xFF16A64A),

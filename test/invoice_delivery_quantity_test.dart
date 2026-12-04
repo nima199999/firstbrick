@@ -9,6 +9,7 @@ import 'package:khesht/utils/resolved_pending_loads.dart';
 import 'package:khesht/models/ware_model.dart' as models;
 import 'package:khesht/models/submit_model.dart' as models;
 import 'package:khesht/models/submit_detail_model.dart' as models;
+import 'package:khesht/utils/sync_status.dart';
 
 void main() {
   test(
@@ -72,6 +73,54 @@ void main() {
       expect(invoice.pendingSupplierWeight, 0);
     },
   );
+  test(
+    'legacy same-product supply is allocated once across duplicate invoice lines',
+    () {
+      final first = models.InvoiceDetail(
+        uuid: 'line-a',
+        wareUuid: 'n-fix',
+        colorUuid: 'gray',
+        qty: 15,
+      );
+      final duplicate = models.InvoiceDetail(
+        uuid: 'line-b',
+        wareUuid: 'n-fix',
+        colorUuid: 'gray',
+        qty: 15,
+      );
+      final load = models.Submit(isTemp: false)
+        ..details = [
+          models.SubmitDetail(
+            wareUuid: 'n-fix',
+            colorUuid: 'gray',
+            qty: 15,
+          ),
+        ];
+      final invoice = models.Invoice()
+        ..details = [first, duplicate]
+        ..submits = [load];
+
+      expect(invoice.deliveredQtyFor(first), 15);
+      expect(invoice.deliveredQtyFor(duplicate), 0);
+      expect(invoice.hasRemainingLoad, isTrue);
+    },
+  );
+  test('deleted-synced invoice lines do not affect active invoice totals', () {
+    final deleted = models.InvoiceDetail(
+      wareUuid: 'deleted-ware',
+      qty: 10,
+      price: 100,
+      syncStatus: SyncStatus.deletedSynced,
+    )..ware = models.Ware(unitWeight: 2);
+    final invoice = models.Invoice()
+      ..details = [deleted]
+      ..total = 0
+      ..syncStatus = SyncStatus.synced;
+
+    expect(invoice.pendingSupplierWeight, 0);
+    expect(invoice.remainingLoadWeight, 0);
+    expect(invoice.voidInvoice, isTrue);
+  });
   test('confirmed supply can be retired with its deleted invoice', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     try {

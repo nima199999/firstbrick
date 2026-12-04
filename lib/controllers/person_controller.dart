@@ -87,6 +87,10 @@ class PersonController extends GetxController {
   List<Person> filteredPersons = [];
   List<InvoiceDetail> buyHistory = [];
   static const int _customerPageSize = 50;
+  static final RegExp _customerHonorificPrefix = RegExp(
+    r'^(?:آقای|اقای)(?:\s|\u200c)+',
+    caseSensitive: false,
+  );
   int _customerPageOffset = 0;
   bool _customerPageHasMore = true;
   bool _customerPageMode = false;
@@ -161,6 +165,7 @@ class PersonController extends GetxController {
   String? _latestIncomingCallCustomerUuid;
   final Set<String> _activeIncomingCallNumbers = <String>{};
   final Set<String> _unknownIncomingCallOffers = <String>{};
+  final Map<String, Future<List<Person>>> _incomingCallCustomerLookups = {};
   String? _pendingUnknownIncomingCallNumber;
   int _incomingCallOperationVersion = 0;
   Set<String> _liveIncomingCallCustomerUuids = <String>{};
@@ -670,16 +675,59 @@ class PersonController extends GetxController {
     }
   }
 
+  String _withoutCustomerHonorific(String value) {
+    final trimmed = value.trimLeft();
+    final match = _customerHonorificPrefix.firstMatch(trimmed);
+    return match == null ? trimmed : trimmed.substring(match.end).trimLeft();
+  }
+
+  List<Person> _sortCustomerSearchResults(
+    Iterable<Person> items,
+    String query,
+  ) {
+    final values = items.toList();
+    final normalizedQuery = AppSearch.normalize(
+      _withoutCustomerHonorific(query),
+    );
+    if (normalizedQuery.isEmpty) return values;
+
+    final exactWord = <Person>[];
+    final startsWithQuery = <Person>[];
+    final similar = <Person>[];
+    for (final customer in values) {
+      final cleanName = _withoutCustomerHonorific(customer.name);
+      final normalizedName = AppSearch.normalize(cleanName);
+      final nameWords = AppSearch.words(cleanName);
+      if (normalizedName == normalizedQuery ||
+          nameWords.contains(normalizedQuery)) {
+        exactWord.add(customer);
+      } else if (normalizedName.startsWith(normalizedQuery)) {
+        startsWithQuery.add(customer);
+      } else {
+        similar.add(customer);
+      }
+    }
+    return [...exactWord, ...startsWithQuery, ...similar];
+  }
+
   Future<void> filterPersons(String query) async {
     final requestId = ++_filterRequestId;
     final queryChanged = query != _lastFilterQuery;
     _lastFilterQuery = query;
     searchQuery.value = query;
     final trimmed = query.trim();
+    final cleanQuery = _withoutCustomerHonorific(query);
     var result = trimmed.isEmpty
         ? List<Person>.from(person)
-        : person.where((p) => AppSearch.matches(p.name, query)).toList();
-    result = AppSearch.exactMatchesFirst(result, query, (p) => p.name);
+        : person
+              .where(
+                (p) => AppSearch.matches(
+                  _withoutCustomerHonorific(p.name),
+                  cleanQuery,
+                ),
+              )
+              .toList();
+    result = _sortCustomerSearchResults(result, query);
     filteredPersons = _applyCustomerListFilter(result);
     _notifyPeopleList();
 
@@ -732,7 +780,7 @@ class PersonController extends GetxController {
         }
       }
       if (!added) return;
-      result = AppSearch.exactMatchesFirst(result, query, (p) => p.name);
+      result = _sortCustomerSearchResults(result, query);
       filteredPersons = _applyCustomerListFilter(result);
       _notifyPeopleList();
     } catch (_) {
@@ -928,6 +976,11 @@ class PersonController extends GetxController {
         await _startIncomingCallMonitoring();
       } on PlatformException {
         // Monitoring is optional; the cached reports still determine order.
+      } catch (error, stackTrace) {
+        // Some devices expose the call state bridge but fail while attaching
+        // the listener. Keep the customer page usable in that case.
+        debugPrint('Incoming call monitoring failed: $error');
+        debugPrintStack(stackTrace: stackTrace);
       }
     }
     await _restoreActiveIncomingCall();
@@ -976,17 +1029,26 @@ class PersonController extends GetxController {
   }
 
   Future<void> _startIncomingCallMonitoring() async {
-    _incomingCallSubscription ??= IncomingCallsService.incomingCallEvents
-        .listen(_onIncomingCall);
-    await IncomingCallsService.startMonitoring();
+    if (_incomingCallSubscription == null) {
+      _incomingCallSubscription = IncomingCallsService.incomingCallEvents
+          .listen(_onIncomingCall);
+    }
+    try {
+      await IncomingCallsService.startMonitoring();
+    } catch (_) {
+      final subscription = _incomingCallSubscription;
+      _incomingCallSubscription = null;
+      await subscription?.cancel();
+      rethrow;
+    }
   }
 
   void _onIncomingCall(Map<String, dynamic> event) {
-    final normalizedNumber = _normalizePhone(event['number'] as String?);
+    final normalizedNumber = _normalizePhone(event['number']?.toString());
     if (normalizedNumber.isEmpty) return;
 
     final isSms = event['kind'] == 'sms';
-    final callState = event['state'] as String?;
+    final callState = event['state']?.toString();
     final isNewRingingCall =
         !isSms &&
         callState == 'ringing' &&
@@ -997,7 +1059,7 @@ class PersonController extends GetxController {
     } else if (!isSms && callState == 'ended') {
       _incomingCallEndTimers.remove(normalizedNumber)?.cancel();
       _incomingCallEndTimers[normalizedNumber] = Timer(
-        const Duration(seconds: 30),
+        const Duration(seconds: 3),
         () {
           _incomingCallEndTimers.remove(normalizedNumber);
           _activeIncomingCallNumbers.remove(normalizedNumber);
@@ -1009,9 +1071,11 @@ class PersonController extends GetxController {
       );
     }
 
-    final timestamp =
-        (event['time'] as num?)?.toInt() ??
-        DateTime.now().millisecondsSinceEpoch;
+    final rawTimestamp = event['time'];
+    final timestamp = rawTimestamp is num
+        ? rawTimestamp.toInt()
+        : int.tryParse(rawTimestamp?.toString() ?? '') ??
+              DateTime.now().millisecondsSinceEpoch;
     if (isSms) {
       _incomingSmsTimes[normalizedNumber] = timestamp;
       _incomingSmsTimesLoadedAt = DateTime.now();
@@ -1036,12 +1100,11 @@ class PersonController extends GetxController {
         )
         .toList();
     if (matchedCustomers.isEmpty) {
-      if (!isSms &&
-          isNewRingingCall &&
-          _unknownIncomingCallOffers.add(normalizedNumber)) {
-        _pendingUnknownIncomingCallNumber = normalizedNumber;
-        unknownIncomingCallPending.value = true;
-        _openCustomerListForIncomingCall();
+      if (!isSms && isNewRingingCall) {
+        // The visible list can be paginated or still loading. Do not offer a
+        // registered customer as new until the complete local customer set
+        // has been checked.
+        unawaited(_resolveIncomingCallCustomer(normalizedNumber));
       }
       return;
     }
@@ -1075,12 +1138,83 @@ class PersonController extends GetxController {
     unawaited(filterPersons(searchQuery.value));
   }
 
-  void _openCustomerListForIncomingCall() {
-    if (Get.isRegistered<MainController>()) {
-      final mainController = Get.find<MainController>();
-      if (mainController.selectedScreen.value != ScreenNames.customers) {
-        mainController.to(ScreenNames.customers, rememberScreen: false);
+  Future<void> _resolveIncomingCallCustomer(String normalizedNumber) async {
+    final operationVersion = _incomingCallOperationVersion;
+    final currentLookup = _incomingCallCustomerLookups[normalizedNumber];
+    final lookup = currentLookup ?? _loadIncomingCallCustomers();
+    if (currentLookup == null) {
+      _incomingCallCustomerLookups[normalizedNumber] = lookup;
+    }
+
+    List<Person> customers;
+    try {
+      customers = await lookup;
+    } catch (error, stackTrace) {
+      // A failed local read is not proof that the number is unknown. Keep the
+      // current call usable and avoid opening a false registration prompt.
+      debugPrint('Incoming customer lookup failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      return;
+    } finally {
+      if (identical(_incomingCallCustomerLookups[normalizedNumber], lookup)) {
+        _incomingCallCustomerLookups.remove(normalizedNumber);
       }
+    }
+
+    if (operationVersion != _incomingCallOperationVersion) return;
+    if (!_activeIncomingCallNumbers.contains(normalizedNumber)) return;
+    final matchedCustomers = customers
+        .where(
+          (customer) =>
+              customer.syncStatus != SyncStatus.deleted &&
+              _normalizedPersonPhones(customer).contains(normalizedNumber),
+        )
+        .toList();
+    if (matchedCustomers.isEmpty) {
+      if (_unknownIncomingCallOffers.add(normalizedNumber)) {
+        _pendingUnknownIncomingCallNumber = normalizedNumber;
+        unknownIncomingCallPending.value = true;
+        _openCustomerListForIncomingCall();
+      }
+      return;
+    }
+
+    _unknownIncomingCallOffers.remove(normalizedNumber);
+    if (_pendingUnknownIncomingCallNumber == normalizedNumber) {
+      _pendingUnknownIncomingCallNumber = null;
+      unknownIncomingCallPending.value = false;
+    }
+    _latestIncomingCallCustomerUuid = matchedCustomers.first.uuid;
+    _rebuildLiveIncomingCallCustomerUuids();
+    incomingCallRevealVersion.value++;
+    _openCustomerListForIncomingCall();
+    _prioritizeRecentCallCustomers();
+    incomingCallPriorityVersion.value++;
+    unawaited(filterPersons(searchQuery.value));
+  }
+
+  Future<List<Person>> _loadIncomingCallCustomers() {
+    return _personRepository.getAllPeopleByRoleStrict(
+      PersonRole.customer,
+      includePhones: true,
+      includeAddresses: false,
+      includeLatestAddresses: false,
+    );
+  }
+
+  void _openCustomerListForIncomingCall() {
+    try {
+      if (Get.isRegistered<MainController>()) {
+        final mainController = Get.find<MainController>();
+        if (mainController.selectedScreen.value != ScreenNames.customers) {
+          mainController.to(ScreenNames.customers, rememberScreen: false);
+        }
+      }
+    } catch (error, stackTrace) {
+      // Calls can arrive while the activity is being recreated or another
+      // route transition is still running. The event must not crash the app.
+      debugPrint('Could not open customer list for incoming call: $error');
+      debugPrintStack(stackTrace: stackTrace);
     }
     unawaited(
       IncomingCallsService.bringAppToFrontForIncomingCall().catchError((_) {}),
@@ -1089,7 +1223,7 @@ class PersonController extends GetxController {
 
   Future<void> _offerUnknownIncomingCallCustomer(String rawNumber) async {
     final operationVersion = _incomingCallOperationVersion;
-    final number = SmsHelper.normalizeNumber(rawNumber);
+    final number = _phoneNumberForRegistration(rawNumber);
     if (number.isEmpty) return;
 
     final shouldRegister = await Get.dialog<bool>(
@@ -1149,11 +1283,12 @@ class PersonController extends GetxController {
   }
 
   void _clearPendingUnknownIncomingCall(String number) {
-    if (_pendingUnknownIncomingCallNumber == number) {
+    final normalizedNumber = _normalizePhone(number);
+    if (_normalizePhone(_pendingUnknownIncomingCallNumber) == normalizedNumber) {
       _pendingUnknownIncomingCallNumber = null;
       unknownIncomingCallPending.value = false;
     }
-    _unknownIncomingCallOffers.remove(number);
+    _unknownIncomingCallOffers.remove(normalizedNumber);
   }
 
   String? get pendingUnknownIncomingCallNumber =>
@@ -1711,6 +1846,35 @@ class PersonController extends GetxController {
     await filterPersons(searchQuery.value);
   }
 
+  Future<void> confirmDismissCallPriorityCustomer(Person customer) async {
+    final shouldDismiss = await Get.dialog<bool>(
+      Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('نادیده‌گرفتن تماس‌های مشتری'),
+          content: Text(
+            'تماس‌های ${customer.name.trim().isEmpty ? 'این مشتری' : '«${customer.name.trim()}»'} '
+            'برای همیشه از فهرست اولویت تماس کنار گذاشته شود؟',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Get.back(result: false),
+              child: const Text('خیر'),
+            ),
+            FilledButton(
+              onPressed: () => Get.back(result: true),
+              child: const Text('بله، برای همیشه'),
+            ),
+          ],
+        ),
+      ),
+      barrierDismissible: false,
+    );
+    if (shouldDismiss == true) {
+      await dismissCallPriorityCustomer(customer);
+    }
+  }
+
   Future<void> temporarilyDismissCallPriorityCustomer(Person customer) async {
     final uuid = customer.uuid;
     final latestActivity = _latestEligibleIncomingCall(customer);
@@ -1864,6 +2028,21 @@ class PersonController extends GetxController {
     if (_normalizedPhoneCache.length > 20000) _normalizedPhoneCache.clear();
     _normalizedPhoneCache[phone] = digits;
     return digits;
+  }
+
+  String _phoneNumberForRegistration(String? phone) {
+    final digits = _phoneDigitsOnly(phone);
+    if (digits.startsWith('0098') && digits.length == 14) {
+      return '0${digits.substring(4)}';
+    }
+    if (digits.startsWith('98') && digits.length == 12) {
+      return '0${digits.substring(2)}';
+    }
+    if (digits.startsWith('9') && digits.length == 10) {
+      return '0$digits';
+    }
+    if (digits.startsWith('0') && digits.length == 11) return digits;
+    return SmsHelper.normalizeNumber(phone ?? '');
   }
 
   String _phoneDigitsOnly(String? phone) {
@@ -3001,6 +3180,11 @@ class PersonController extends GetxController {
           element.cheque?.status == Cheque.returned ||
           element.cheque?.status == Cheque.emptyAccount;
       if (element.cheque?.avoid == true && !returnedCheque) continue;
+      // Pay.date is the transaction date. Some old cheque rows stored the
+      // future due date there instead; when the creation timestamp is
+      // available, use it for settlement detection so a cheque that clears
+      // the balance is not left out merely because its due date is future.
+      final paymentDate = _statementPaymentDate(element);
       final payKey =
           'pay:${element.uuid ?? '${element.date.millisecondsSinceEpoch}:${element.amount}:${element.payMethod}'}';
       final receive = element.isDiscount
@@ -3008,7 +3192,7 @@ class PersonController extends GetxController {
           : element.isReceive;
       result.add(
         Report(
-          date: element.date,
+          date: paymentDate,
           number: '',
           groupKey: payKey,
           subject: element.isDiscount
@@ -3021,7 +3205,7 @@ class PersonController extends GetxController {
       if (returnedCheque) {
         result.add(
           Report(
-            date: element.date,
+            date: paymentDate,
             number: '',
             groupKey: payKey,
             subject: 'عودت چک - ${element.payMethod}',
@@ -3147,6 +3331,22 @@ class PersonController extends GetxController {
     }
 
     return result;
+  }
+
+  DateTime _statementPaymentDate(Pay payment) {
+    final recordedAt =
+        payment.createdAt ??
+        payment.cheque?.createdAt ??
+        payment.updatedAt ??
+        payment.cheque?.updatedAt;
+    if (!payment.isCheque) return payment.date;
+    if (recordedAt != null && payment.date.isAfter(recordedAt)) {
+      return recordedAt;
+    }
+    // Legacy cheque rows may have neither creation timestamp and may keep
+    // only the future due date in Pay.date. They were received now, so do not
+    // exclude them from the current settlement calculation.
+    return payment.date.isAfter(DateTime.now()) ? DateTime.now() : payment.date;
   }
 
   Future<bool> uploadReport(String uuid, String path) async {

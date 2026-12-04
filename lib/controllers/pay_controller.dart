@@ -89,12 +89,14 @@ class PayController extends GetxController {
       selectedPay.value.personUuid = person.uuid;
       selectedPay.value.syncStatus = SyncStatus.pending;
       selectedPay.value.updatedAt = DateTime.now();
+      selectedPay.value.createdAt ??= DateTime.now();
       if (selectedPay.value.payMethod == Pay.chequeMethod) {
         final cheque = selectedPay.value.cheque;
         if (cheque == null || cheque.amount <= 0) return false;
         // The cheque form is the source of truth for cheque amount. The pay
         // amount may have been initialized from the person's remaining balance.
         selectedPay.value.amount = cheque.amount;
+        cheque.createdAt ??= selectedPay.value.createdAt;
         cheque.syncStatus = SyncStatus.pending;
       }
 

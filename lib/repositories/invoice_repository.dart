@@ -64,7 +64,8 @@ class InvoiceRepository {
 
       // Deleted rows are retained for sync and must not be merged with a new
       // active row that reuses the same product/color.
-      if (detail.syncStatus == SyncStatus.deleted) {
+      if (detail.syncStatus == SyncStatus.deleted ||
+          detail.syncStatus == SyncStatus.deletedSynced) {
         result.add(detail);
         continue;
       }

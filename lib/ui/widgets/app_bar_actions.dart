@@ -98,7 +98,15 @@ class CustomersActions {
   static List<Widget> listActions = [
     PopupMenuButton<CustomerListFilter>(
       tooltip: 'فیلتر مشتریان',
-      icon: const Icon(Icons.filter_list_rounded),
+      icon: GetBuilder<PersonController>(
+        id: AppGetxId.peopleList,
+        builder: (_) => Icon(
+          Icons.filter_list_rounded,
+          color: personController.activeCustomerFilter == CustomerListFilter.all
+              ? Colors.white
+              : const Color(0xFFFFC107),
+        ),
+      ),
       onSelected: personController.setCustomerListFilter,
       itemBuilder: (context) => [
         CheckedPopupMenuItem(

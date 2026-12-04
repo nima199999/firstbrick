@@ -36,6 +36,56 @@ void main() {
     messenger.setMockMethodCallHandler(permissionChannel, null);
   });
 
+  test('settlement detects a same-date payment after the invoice', () {
+    final date = DateTime(2025, 6, 12);
+    final settlement = ReportDrawer.lastSettlement(
+      [
+        Report(
+          subject: 'دریافت - چـک',
+          date: date,
+          number: '',
+          groupKey: 'pay:payment',
+          credit: 100,
+        ),
+        Report(
+          subject: 'کالا',
+          date: date,
+          number: '1',
+          groupKey: 'invoice:invoice',
+          debt: 100,
+        ),
+      ],
+      through: Jalali.fromDateTime(date),
+    );
+
+    expect(settlement?.groupKey, 'pay:payment');
+  });
+
+  test('settlement uses an overpayment that makes the customer a creditor', () {
+    final date = DateTime(2025, 6, 12);
+    final settlement = ReportDrawer.lastSettlement(
+      [
+        Report(
+          subject: 'کالا',
+          date: date,
+          number: '1',
+          groupKey: 'invoice:invoice',
+          debt: 100,
+        ),
+        Report(
+          subject: 'دریافت - چـک',
+          date: date.add(const Duration(minutes: 1)),
+          number: '',
+          groupKey: 'pay:payment',
+          credit: 150,
+        ),
+      ],
+      through: Jalali.fromDateTime(date),
+    );
+
+    expect(settlement?.groupKey, 'pay:payment');
+  });
+
   test('SMS recipient skips landlines and normalizes Persian and international digits', () {
     expect(
       SmsHelper.mobileRecipient(['02112345678', '۰۹۱۲ ۳۴۵-۶۷۸۹']),

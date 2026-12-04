@@ -20,7 +20,16 @@ class InvoiceDetailDao extends DatabaseAccessor<AppDatabase> with _$InvoiceDetai
   Future<List<InvoiceDetailData>> getAllInvoiceDetail() => select(invoiceDetail).get();
 
 
-  Future<List<InvoiceDetailData>> getInvoiceDetails(String invoiceUuid) => (select(invoiceDetail)..where((tbl) => tbl.invoiceUuid.equals(invoiceUuid))).get();
+  Future<List<InvoiceDetailData>> getInvoiceDetails(String invoiceUuid) =>
+      (select(invoiceDetail)..where(
+            (tbl) =>
+                tbl.invoiceUuid.equals(invoiceUuid) &
+                tbl.syncStatus.isNotIn([
+                  SyncStatus.deleted,
+                  SyncStatus.deletedSynced,
+                ]),
+          ))
+          .get();
 
 
   // دریافت رکوردهایی که نیاز به همگام‌سازی دارند

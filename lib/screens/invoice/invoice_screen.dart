@@ -1408,7 +1408,8 @@ class _InvoiceScreenState extends State<InvoiceScreen> {
                         detail.submitUuid == null &&
                         detail.wareHouseUuid != null &&
                         detail.wareHouseType < 0 &&
-                        detail.syncStatus != SyncStatus.deleted,
+                        detail.syncStatus != SyncStatus.deleted &&
+                        detail.syncStatus != SyncStatus.deletedSynced,
                   )
                   .map((detail) => (invoiceDetail, detail)),
             )

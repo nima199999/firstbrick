@@ -102,6 +102,7 @@ class PersonDao extends DatabaseAccessor<AppDatabase> with _$PersonDaoMixin {
     String role, {
     bool includePhones = true,
     bool includeAddresses = true,
+    bool rethrowOnError = false,
   }) async {
     try {
       final query = select(person).join([
@@ -154,6 +155,7 @@ class PersonDao extends DatabaseAccessor<AppDatabase> with _$PersonDaoMixin {
 
       return peopleByUuid.values.toList(growable: false);
     } catch (e) {
+      if (rethrowOnError) rethrow;
       return [];
     }
   }
