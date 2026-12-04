@@ -38,7 +38,6 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
   Future<Map<String, Map<String, double>>>? _annualAmountsFuture;
   String _annualAmountsSignature = '';
   Future<Map<String, double>>? _annualCustomerTotalsFuture;
-  final _cardAmountsFutures = <String, Future<Map<String, Map<String, double>>>>{};
 
   @override
   void initState() {
@@ -120,10 +119,10 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
                         supplier.isActive),
               )
               .toList();
-          // Full-history statistics for off-screen cards must not run on entry.
-          final annualAmountsFuture = _supplierReportExpanded || _supplierChartSortActive
-              ? _annualAmountsFor(suppliers)
-              : null;
+          // Fetch card statistics once for the visible list. Starting one
+          // shared request avoids a separate database query for every card
+          // while the list is being built or scrolled.
+          final annualAmountsFuture = _annualAmountsFor(suppliers);
           return FutureBuilder<Map<String, Map<String, double>>>(
             future: annualAmountsFuture,
             builder: (context, annualSnapshot) {
@@ -143,7 +142,7 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
             },
             child: CustomScrollView(
               controller: _suppliersScrollController,
-              physics: const BouncingScrollPhysics(),
+              physics: const ClampingScrollPhysics(),
               slivers: [
                 SliverPersistentHeader(
                   pinned: true,
@@ -164,16 +163,19 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
                 ),
                 if (suppliers.isNotEmpty)
                   SliverToBoxAdapter(
-                    child: FutureBuilder<Map<String, double>>(
-                      // Only load the all-customer report when it is expanded.
-                      future: _supplierReportExpanded
-                          ? _annualCustomerTotalsFor()
-                          : _annualCustomerTotalsFuture,
-                      builder: (context, totalsSnapshot) => _supplierSummaryCard(
-                        context,
-                        suppliers,
-                        annualAmounts,
-                        totalsSnapshot.data ?? const <String, double>{},
+                    child: RepaintBoundary(
+                      child: FutureBuilder<Map<String, double>>(
+                        // Only load the all-customer report when it is expanded.
+                        future: _supplierReportExpanded
+                            ? _annualCustomerTotalsFor()
+                            : _annualCustomerTotalsFuture,
+                        builder: (context, totalsSnapshot) =>
+                            _supplierSummaryCard(
+                          context,
+                          suppliers,
+                          annualAmounts,
+                          totalsSnapshot.data ?? const <String, double>{},
+                        ),
                       ),
                     ),
                   ),
@@ -192,6 +194,12 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
                       padding: const EdgeInsets.fromLTRB(14, 6, 14, 22),
                       sliver: SliverReorderableList(
                         itemCount: suppliers.length,
+                        // Every card has a fixed height. Giving the sliver its
+                        // extent prevents repeated child measurement while
+                        // scrolling, which caused the cards to jitter.
+                        itemExtent: _supplierController.activeOnly.value
+                            ? 165
+                            : 198,
                         onReorder: (oldIndex, newIndex) {
                           _supplierController.reorderSuppliers(
                             suppliers,
@@ -204,25 +212,24 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
                           return ReorderableDelayedDragStartListener(
                             key: ValueKey(supplier.uuid ?? supplier.name),
                             index: index,
-                            child: FutureBuilder<Map<String, Map<String, double>>>(
-                              future: _cardAmountsFor(supplier),
-                              builder: (context, cardSnapshot) => _ModernSupplierCard(
-                              supplier: supplier,
-                              annualBuy: _supplierBuy(supplier, cardSnapshot.data ?? annualAmounts),
-                              annualProfit: _supplierProfit(
-                                supplier,
-                                cardSnapshot.data ?? annualAmounts,
+                            child: RepaintBoundary(
+                              child: _ModernSupplierCard(
+                                supplier: supplier,
+                                annualBuy: _supplierBuy(supplier, annualAmounts),
+                                annualProfit: _supplierProfit(
+                                  supplier,
+                                  annualAmounts,
+                                ),
+                                showActiveToggle:
+                                    !_supplierController.activeOnly.value,
+                                onToggleActive: () => _supplierController
+                                    .toggleSupplierActive(supplier),
+                                onTap: () {
+                                  _searchFocusNode.unfocus();
+                                  _supplierController.selectSupplier(supplier);
+                                  _mainController.to(ScreenNames.supplier);
+                                },
                               ),
-                              showActiveToggle:
-                                  !_supplierController.activeOnly.value,
-                              onToggleActive: () => _supplierController
-                                  .toggleSupplierActive(supplier),
-                              onTap: () {
-                                _searchFocusNode.unfocus();
-                                _supplierController.selectSupplier(supplier);
-                                _mainController.to(ScreenNames.supplier);
-                              },
-                            ),
                             ),
                           );
                         },
@@ -235,14 +242,6 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
           );
         },
       ),
-    );
-  }
-
-  Future<Map<String, Map<String, double>>> _cardAmountsFor(Person supplier) {
-    final key = '${supplier.uuid}:${supplier.summary.totalBuy}:${supplier.summary.totalSell}';
-    return _cardAmountsFutures.putIfAbsent(
-      key,
-      () => _supplierController.annualSupplierAmounts([supplier]),
     );
   }
 
@@ -949,7 +948,7 @@ class _PinnedSupplierControlsDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(covariant _PinnedSupplierControlsDelegate oldDelegate) =>
-      true;
+      oldDelegate.extraExtent != extraExtent;
 }
 
 class _ModernSupplierCard extends StatelessWidget {
