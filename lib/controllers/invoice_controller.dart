@@ -694,16 +694,6 @@ class InvoiceController extends GetxController {
       _warehouseItemKey(first) == _warehouseItemKey(second) &&
       _sameWarehouseColor(firstColor, secondColor);
 
-  bool _sameWarehouseItemOrUuid(
-    Ware? first,
-    String firstUuid,
-    Ware? second,
-    String secondUuid,
-  ) {
-    if (_sameWarehouseItem(first, second)) return true;
-    return firstUuid.isNotEmpty && firstUuid == secondUuid;
-  }
-
   String _normalizeWarehouseName(String value) => value
       .toLowerCase()
       .replaceAll('ي', 'ی')
@@ -3623,7 +3613,7 @@ class InvoiceController extends GetxController {
           child: AlertDialog(
             title: const Text('شمارهٔ راننده و مشتری یکسان است'),
             content: Text(
-              'شمارهٔ مقصد ${driverPhone!} است و برای مشتری هم ثبت شده. '
+              'شمارهٔ مقصد $driverPhone است و برای مشتری هم ثبت شده. '
               'اگر راننده از همین شماره استفاده می‌کند، ارسال را تأیید کنید.',
             ),
             actions: [
@@ -3872,11 +3862,6 @@ class InvoiceController extends GetxController {
               );
             }
           });
-          break;
-
-        case MessageType.listForDriver:
-          // Handled together with factoryForDriver above so the selected
-          // driver-load parts are sent as one message per factory.
           break;
 
         case MessageType.listForCustomer:
@@ -4803,9 +4788,9 @@ class InvoiceController extends GetxController {
         );
         return false;
       }
-      final hasSupplier = source?.supplierUuid?.trim().isNotEmpty == true;
+      final hasSupplier = source.supplierUuid?.trim().isNotEmpty == true;
       final hasWarehouse =
-          (source?.wareHouseUuid ?? source?.wareHouse?.uuid)
+          (source.wareHouseUuid ?? source.wareHouse?.uuid)
               ?.trim()
               .isNotEmpty ==
           true;
@@ -4824,17 +4809,6 @@ class InvoiceController extends GetxController {
         );
         return false;
       }
-      if (source == null &&
-          invoiceDetail.submits
-                  .where((d) => d.syncStatus != SyncStatus.deleted && d.qty > 0)
-                  .length >
-              1) {
-        Get.snackbar(
-          'مرجوعی کالا',
-          'این کالا چند منبع تأمین دارد؛ مرجوعی را از ارسال مربوط ثبت کنید.',
-        );
-        return false;
-      }
       if (returnIndex < 0) return false;
       if (returnIndex == 1 && wareHouse?.uuid?.trim().isNotEmpty != true) {
         Get.snackbar(
@@ -4847,9 +4821,9 @@ class InvoiceController extends GetxController {
       // مشتری همیشه با قیمت فروش فاکتور بستانکار می‌شود؛ برای برگشت به
       // کارخانه، قیمت خریدِ همان ارسال مبنای بدهکار شدن تأمین‌کننده است.
       final supplierPrice =
-          source?.price ??
+          source.price ??
           InvoicePurchaseCost.currentPriceForUndelivered(invoiceDetail);
-      final sourceColorUuid = (source?.colorUuid ?? invoiceDetail.colorUuid)
+      final sourceColorUuid = (source.colorUuid ?? invoiceDetail.colorUuid)
           ?.trim();
       final normalizedDescription = returnDescription?.trim() ?? '';
       final returnDesc = normalizedDescription.isEmpty
@@ -4857,9 +4831,9 @@ class InvoiceController extends GetxController {
           : normalizedDescription;
       final returned = Returned(
         customerUuid: selectedCustomer.uuid ?? '',
-        supplierUuid: returnIndex == 0 ? source?.supplierUuid : null,
+        supplierUuid: returnIndex == 0 ? source.supplierUuid : null,
         invoiceUuid: selectedInvoice.uuid,
-        submitDetailsUuid: source?.uuid,
+        submitDetailsUuid: source.uuid,
         wareUuid: invoiceDetail.wareUuid,
         colorUuid: sourceColorUuid?.isEmpty == true ? null : sourceColorUuid,
         qty: qty,
@@ -4889,7 +4863,7 @@ class InvoiceController extends GetxController {
       });
 
       unawaited(
-        _refreshAfterInvoiceReturnSafely(invoiceDetail, source?.supplierUuid),
+        _refreshAfterInvoiceReturnSafely(invoiceDetail, source.supplierUuid),
       );
       return true;
     } finally {
@@ -4940,9 +4914,9 @@ class InvoiceController extends GetxController {
         );
         return false;
       }
-      final hasSupplier = source?.supplierUuid?.trim().isNotEmpty == true;
+      final hasSupplier = source.supplierUuid?.trim().isNotEmpty == true;
       final hasWarehouse =
-          (source?.wareHouseUuid ?? source?.wareHouse?.uuid)
+          (source.wareHouseUuid ?? source.wareHouse?.uuid)
               ?.trim()
               .isNotEmpty ==
           true;
@@ -4961,17 +4935,6 @@ class InvoiceController extends GetxController {
         );
         return false;
       }
-      if (source == null &&
-          invoiceDetail.submits
-                  .where((d) => d.syncStatus != SyncStatus.deleted && d.qty > 0)
-                  .length >
-              1) {
-        Get.snackbar(
-          'مرجوعی کالا',
-          'منبع مرجوعی مشخص نیست؛ آن را از ارسال مربوط ویرایش کنید.',
-        );
-        return false;
-      }
       if (returnIndex < 0) return false;
       if (returnIndex == 1 && wareHouse?.uuid?.trim().isNotEmpty != true) {
         Get.snackbar(
@@ -4983,16 +4946,16 @@ class InvoiceController extends GetxController {
 
       await _reverseWarehouseReturnMovement(returned, invoiceDetail);
       final supplierPrice =
-          source?.price ??
+          source.price ??
           InvoicePurchaseCost.currentPriceForUndelivered(invoiceDetail);
-      final sourceColorUuid = (source?.colorUuid ?? invoiceDetail.colorUuid)
+      final sourceColorUuid = (source.colorUuid ?? invoiceDetail.colorUuid)
           ?.trim();
       final normalizedDescription = returnDescription?.trim() ?? '';
       returned
         ..customerUuid = selectedCustomer.uuid ?? ''
-        ..supplierUuid = returnIndex == 0 ? source?.supplierUuid : null
+        ..supplierUuid = returnIndex == 0 ? source.supplierUuid : null
         ..invoiceUuid = selectedInvoice.uuid
-        ..submitDetailsUuid = source?.uuid
+        ..submitDetailsUuid = source.uuid
         ..wareUuid = invoiceDetail.wareUuid
         ..colorUuid = sourceColorUuid?.isEmpty == true ? null : sourceColorUuid
         ..qty = qty
@@ -5015,7 +4978,7 @@ class InvoiceController extends GetxController {
         );
       }
       unawaited(
-        _refreshAfterInvoiceReturnSafely(invoiceDetail, source?.supplierUuid),
+        _refreshAfterInvoiceReturnSafely(invoiceDetail, source.supplierUuid),
       );
       return true;
     } finally {

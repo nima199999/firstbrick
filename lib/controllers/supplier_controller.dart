@@ -815,24 +815,23 @@ class SupplierController extends GetxController {
       final aRemain = a.summary.remain;
       final bRemain = b.summary.remain;
 
-      // Supplier balances use positive values for amounts they owe us
-      // (debtors) and negative values for amounts we owe them (creditors).
-      // Show creditors first, then debtors; within each group, sort by the
-      // largest outstanding amount.
-      final aGroup = aRemain < 0
-          ? 0
-          : aRemain > 0
-          ? 1
-          : 2;
-      final bGroup = bRemain < 0
-          ? 0
-          : bRemain > 0
-          ? 1
-          : 2;
+      // Creditors (negative balances) come first, then debtors, then settled
+      // suppliers.
+      final aGroup = aRemain < 0 ? 0 : aRemain > 0 ? 1 : 2;
+      final bGroup = bRemain < 0 ? 0 : bRemain > 0 ? 1 : 2;
       final groupOrder = aGroup.compareTo(bGroup);
       if (groupOrder != 0) return groupOrder;
 
-      final amountOrder = bRemain.abs().compareTo(aRemain.abs());
+      final amountOrder = aGroup == 2
+          ? (b.summary.lastPayDate ?? b.summary.lastBuy ??
+                    DateTime.fromMillisecondsSinceEpoch(0))
+                .compareTo(
+                  a.summary.lastPayDate ?? a.summary.lastBuy ??
+                      DateTime.fromMillisecondsSinceEpoch(0),
+                )
+          : aGroup == 0
+          ? bRemain.abs().compareTo(aRemain.abs())
+          : bRemain.compareTo(aRemain);
       if (amountOrder != 0) return amountOrder;
 
       // A saved manual order is retained inside each balance group.

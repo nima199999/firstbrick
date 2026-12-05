@@ -114,7 +114,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor executor) : super(executor);
 
   @override
-  int get schemaVersion => 29;
+  int get schemaVersion => 30;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -124,6 +124,7 @@ class AppDatabase extends _$AppDatabase {
       await _createDeliveryQuantities();
       await _createFinancialAuditAndIndexes();
       await _createStatementBankSettings();
+      await _createSupplierPaymentInfoTable();
     },
     onUpgrade: (Migrator m, int from, int to) async {
       if (from < 3) {
@@ -486,6 +487,9 @@ class AppDatabase extends _$AppDatabase {
           )
         ''');
       }
+      if (from < 30) {
+        await _createSupplierPaymentInfoTable();
+      }
       if (from < 21) {
         final detailColumns = await customSelect(
           'PRAGMA table_info(submit_detail)',
@@ -568,6 +572,23 @@ class AppDatabase extends _$AppDatabase {
         'CREATE INDEX IF NOT EXISTS ${entry.key} ON ${entry.value}',
       );
     }
+  }
+
+  Future<void> _createSupplierPaymentInfoTable() async {
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS supplier_payment_info (
+        supplier_uuid TEXT PRIMARY KEY NOT NULL,
+        full_name_label TEXT NOT NULL DEFAULT '',
+        card_number_label TEXT NOT NULL DEFAULT '',
+        sheba_number_label TEXT NOT NULL DEFAULT '',
+        national_id_label TEXT NOT NULL DEFAULT '',
+        card_number TEXT NOT NULL DEFAULT '',
+        sheba_number TEXT NOT NULL DEFAULT '',
+        national_id TEXT NOT NULL DEFAULT '',
+        full_name TEXT NOT NULL DEFAULT '',
+        extra_rows TEXT NOT NULL DEFAULT '[]'
+      )
+    ''');
   }
 
   Future<void> _createStatementBankSettings() async {

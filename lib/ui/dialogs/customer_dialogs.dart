@@ -530,6 +530,7 @@ class CustomerDialogs {
   static Future<void> confirmRemindSms(
     BuildContext context,
     Person person,
+    {int? remainOverride}
   ) async {
     await StatementBankSettings.ensureLoaded();
     if (!context.mounted) return;
@@ -537,6 +538,7 @@ class CustomerDialogs {
     String message = SmsMessageGenerator.customerRemainReminder(
       person,
       sendReport: sendReport,
+      remainOverride: remainOverride,
     );
     showDialog(
       context: context,
@@ -574,6 +576,7 @@ class CustomerDialogs {
                                   SmsMessageGenerator.customerRemainReminder(
                                     person,
                                     sendReport: sendReport,
+                                    remainOverride: remainOverride,
                                   );
                             });
                           },

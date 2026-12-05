@@ -309,7 +309,7 @@ class _ReportDashboardScreenState extends State<ReportDashboardScreen> {
           Container(
             padding: const EdgeInsets.all(AppDimensions.medium),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.14),
+              color: Colors.white.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(AppDimensions.medium),
             ),
             child: const Icon(
@@ -332,13 +332,13 @@ class _ReportDashboardScreenState extends State<ReportDashboardScreen> {
                 Text(
                   'تحلیل داده‌های ثبت‌شده در اپ',
                   style: AppTheme.bodySmall(context)
-                      .copyWith(color: Colors.white.withOpacity(0.78)),
+                      .copyWith(color: Colors.white.withValues(alpha: 0.78)),
                 ),
                 const SizedBox(height: AppDimensions.verySmall),
                 Text(
                   'مبالغ بر حسب واحد ۱۰٬۰۰۰٬۰۰۰ ریال',
                   style: AppTheme.bodySmall(context).copyWith(
-                    color: Colors.white.withOpacity(0.68),
+                    color: Colors.white.withValues(alpha: 0.68),
                     fontSize: 9,
                   ),
                 ),
@@ -372,7 +372,7 @@ class _ReportDashboardScreenState extends State<ReportDashboardScreen> {
             children: [
               CircleAvatar(
                 radius: 17,
-                backgroundColor: metric.color.withOpacity(0.14),
+                backgroundColor: metric.color.withValues(alpha: 0.14),
                 child: Icon(metric.icon, color: metric.color, size: 19),
               ),
               const SizedBox(width: AppDimensions.small),
@@ -457,7 +457,7 @@ class _ReportDashboardScreenState extends State<ReportDashboardScreen> {
                   horizontal: AppDimensions.small,
                 ),
                 decoration: BoxDecoration(
-                  color: item.color.withOpacity(0.08),
+                  color: item.color.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(AppDimensions.small),
                 ),
                 child: Row(
@@ -1451,7 +1451,7 @@ class _DashboardCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 14,
             offset: const Offset(0, 5),
           ),

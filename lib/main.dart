@@ -30,6 +30,7 @@ import 'package:khesht/services/marketer_catalog_seed.dart';
 import 'package:khesht/services/backup_service.dart';
 import 'package:khesht/services/background_sync_service.dart';
 import 'package:khesht/services/statement_bank_settings.dart';
+import 'package:khesht/services/supplier_payment_info_service.dart';
 import 'package:khesht/utils/http_overrides.dart';
 import 'package:khesht/utils/theme.dart';
 
@@ -40,6 +41,7 @@ Future<void> main() async {
   await BackgroundSyncService.initialize();
   final database = AppDatabase();
   StatementBankSettings.bindDatabase(database);
+  SupplierPaymentInfoService.bindDatabase(database);
   await seedMarketerCatalog(database);
   final appRepository = AppRepository(
     database.fetchDao,

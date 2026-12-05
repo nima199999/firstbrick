@@ -486,8 +486,9 @@ class SmsMessageGenerator {
   static String customerRemainReminder(
     Person customer, {
     bool sendReport = false,
+    int? remainOverride,
   }) {
-    final remain = customer.summary.remain;
+    final remain = remainOverride ?? customer.summary.remain;
     if (remain == 0) {
       return '';
     }
@@ -569,14 +570,15 @@ class SmsMessageGenerator {
     String extension = 'png',
     DateTime? fromDate,
     DateTime? toDate,
+    int? remainOverride,
   }) {
     final uuid = person.uuid ?? '';
-    final balance = person.summary.remain;
+    final balance = remainOverride ?? person.summary.remain;
     final balanceStatus = balance == 0
         ? 'تسویه'
         : balance > 0
-        ? 'بد'
-        : 'بس';
+        ? 'بدهکار میباشید'
+        : 'بستانکار میباشید';
     final range = fromDate == null
         ? ''
         : 'از ${AppDate.shortDate(fromDate)} تا ${AppDate.shortDate(toDate ?? fromDate)}\n';

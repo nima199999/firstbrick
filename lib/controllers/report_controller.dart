@@ -570,12 +570,9 @@ class ReportController extends GetxController {
   Future<List<DailySalesDay>> dailySalesByCurrentMonth() async {
     final today = DateTime.now();
     final todayStart = DateTime(today.year, today.month, today.day);
-    // DateTime.weekday is Monday=1 ... Sunday=7. Saturday is therefore
-    // the anchor of the application week.
-    final daysSinceSaturday = (todayStart.weekday + 1) % 7;
-    final weekStart = todayStart.subtract(
-      Duration(days: daysSinceSaturday),
-    );
+    // The customer card always shows one complete seven-day window ending
+    // today, so future days are never included.
+    final weekStart = todayStart.subtract(const Duration(days: 6));
     return _dailySalesForWeek(weekStart, includeFuture: false);
   }
 

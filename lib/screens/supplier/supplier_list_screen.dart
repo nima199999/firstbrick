@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:khesht/controllers/invoice_controller.dart';
 import 'package:khesht/controllers/main_controller.dart';
 import 'package:khesht/controllers/supplier_controller.dart';
 import 'package:khesht/controllers/ware_house_controller.dart';
 import 'package:khesht/models/person_model.dart';
+import 'package:khesht/services/supplier_payment_info_service.dart';
 import 'package:khesht/ui/items/supplier_list_item.dart';
 import 'package:khesht/ui/widgets/search_history_button.dart';
 import 'package:khesht/utils/constants.dart';
@@ -194,12 +196,6 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
                       padding: const EdgeInsets.fromLTRB(14, 6, 14, 22),
                       sliver: SliverReorderableList(
                         itemCount: suppliers.length,
-                        // Every card has a fixed height. Giving the sliver its
-                        // extent prevents repeated child measurement while
-                        // scrolling, which caused the cards to jitter.
-                        itemExtent: _supplierController.activeOnly.value
-                            ? 165
-                            : 198,
                         onReorder: (oldIndex, newIndex) {
                           _supplierController.reorderSuppliers(
                             suppliers,
@@ -286,8 +282,7 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
 
   void _sortSuppliersByBalance(List<Person> suppliers) {
     int group(Person supplier) {
-      final remain = supplier.summary.remain;
-      // منفی: تأمین‌کننده از ما طلبکار است؛ مثبت: ما از او طلبکاریم.
+      final remain = _supplierController.unifiedRemainForSupplier(supplier);
       return remain < 0 ? 0 : remain > 0 ? 1 : 2;
     }
 
@@ -295,12 +290,25 @@ class _SupplierListScreenState extends State<SupplierListScreen> {
       final groupOrder = group(a).compareTo(group(b));
       if (groupOrder != 0) return groupOrder;
 
-      final amountOrder = b.summary.remain.abs().compareTo(
-        a.summary.remain.abs(),
-      );
+      final aRemain = _supplierController.unifiedRemainForSupplier(a);
+      final bRemain = _supplierController.unifiedRemainForSupplier(b);
+      final amountOrder = group(a) == 2
+          ? _latestSupplierDate(b).compareTo(_latestSupplierDate(a))
+          : group(a) == 0
+          ? bRemain.abs().compareTo(aRemain.abs())
+          : bRemain.compareTo(aRemain);
       if (amountOrder != 0) return amountOrder;
       return a.name.compareTo(b.name);
     });
+  }
+
+  DateTime _latestSupplierDate(Person supplier) {
+    final dates = [
+      supplier.summary.lastPayDate,
+      supplier.summary.lastBuy,
+    ].whereType<DateTime>();
+    if (dates.isEmpty) return DateTime.fromMillisecondsSinceEpoch(0);
+    return dates.reduce((a, b) => a.isAfter(b) ? a : b);
   }
 
   double _supplierBuy(
@@ -951,7 +959,7 @@ class _PinnedSupplierControlsDelegate extends SliverPersistentHeaderDelegate {
       oldDelegate.extraExtent != extraExtent;
 }
 
-class _ModernSupplierCard extends StatelessWidget {
+class _ModernSupplierCard extends StatefulWidget {
   final Person supplier;
   final double annualBuy;
   final double annualProfit;
@@ -969,8 +977,54 @@ class _ModernSupplierCard extends StatelessWidget {
   });
 
   @override
+  State<_ModernSupplierCard> createState() => _ModernSupplierCardState();
+}
+
+class _ModernSupplierCardState extends State<_ModernSupplierCard> {
+  final SupplierController _supplierController = Get.find();
+  bool _showBankInfo = false;
+  bool _loadingBankInfo = false;
+  SupplierPaymentInfo? _bankInfo;
+
+  @override
+  void didUpdateWidget(covariant _ModernSupplierCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.supplier.uuid != widget.supplier.uuid) {
+      _showBankInfo = false;
+      _loadingBankInfo = false;
+      _bankInfo = null;
+    }
+  }
+
+  Future<void> _toggleBankInfo() async {
+    if (widget.supplier.summary.remain >= 0) return;
+    if (_showBankInfo) {
+      setState(() => _showBankInfo = false);
+      return;
+    }
+    setState(() {
+      _showBankInfo = true;
+      _loadingBankInfo = true;
+    });
+    final info = await SupplierPaymentInfoService.load(
+      widget.supplier.uuid ?? '',
+    );
+    if (!mounted) return;
+    setState(() {
+      _bankInfo = info;
+      _loadingBankInfo = false;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final remain = supplier.summary.remain;
+    final supplier = widget.supplier;
+    final annualBuy = widget.annualBuy;
+    final annualProfit = widget.annualProfit;
+    final onTap = widget.onTap;
+    final showActiveToggle = widget.showActiveToggle;
+    final onToggleActive = widget.onToggleActive;
+    final remain = _supplierController.unifiedRemainForSupplier(supplier);
     final lastBuy = supplier.summary.lastBuy;
     final description = supplier.desc?.trim().isNotEmpty == true
         ? supplier.desc!.trim()
@@ -988,16 +1042,21 @@ class _ModernSupplierCard extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        elevation: 2,
-        shadowColor: const Color(0x300A2342),
-        child: InkWell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            elevation: 2,
+            shadowColor: const Color(0x300A2342),
+            child: InkWell(
           borderRadius: BorderRadius.circular(24),
           onTap: onTap,
-          child: SizedBox(
-            height: showActiveToggle ? 184 : 151,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: showActiveToggle ? 184 : 151,
+            ),
             child: Row(
               textDirection: TextDirection.ltr,
               children: [
@@ -1035,34 +1094,52 @@ class _ModernSupplierCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Container(
+                        GestureDetector(
+                          onTap: remain < 0 ? _toggleBankInfo : null,
+                          child: Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(vertical: 5),
                           decoration: BoxDecoration(
                             color: statusBackground,
                             borderRadius: BorderRadius.circular(13),
                           ),
-                          child: Column(
-                            children: [
-                              Text(
-                                'مانده حساب',
-                                style: TextStyle(
-                                  color: statusColor,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Column(
+                                  children: [
+                                    Text(
+                                      'مانده حساب',
+                                      style: TextStyle(
+                                        color: statusColor,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    Text(
+                                      remain == 0
+                                          ? 'تسویه'
+                                          : _formatMoney(remain.abs()),
+                                      style: TextStyle(
+                                        color: statusColor,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                              Text(
-                                remain == 0
-                                    ? 'تسویه'
-                                    : _formatMoney(remain.abs()),
-                                style: TextStyle(
-                                  color: statusColor,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ],
+                                if (remain < 0) ...[
+                                  const SizedBox(width: 6),
+                                  Icon(
+                                    _showBankInfo
+                                        ? Icons.keyboard_arrow_up
+                                        : Icons.keyboard_arrow_down,
+                                    color: statusColor,
+                                    size: 22,
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ),
                       ],
@@ -1168,8 +1245,113 @@ class _ModernSupplierCard extends StatelessWidget {
               ],
             ),
           ),
-        ),
+            ),
+          ),
+          if (_showBankInfo) _supplierBankInfoCard(),
+        ],
       ),
+    );
+  }
+
+  Widget _supplierBankInfoCard() {
+    if (_loadingBankInfo) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 8),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    final info = _bankInfo;
+    if (info == null) return const SizedBox.shrink();
+    final entries = <({String label, String value})>[
+      if (info.fullName.trim().isNotEmpty)
+        (label: info.fullNameLabel, value: info.fullName),
+      if (info.cardNumber.trim().isNotEmpty)
+        (label: info.cardNumberLabel, value: info.cardNumber),
+      if (info.shebaNumber.trim().isNotEmpty)
+        (label: info.shebaNumberLabel, value: info.shebaNumber),
+      if (info.nationalId.trim().isNotEmpty)
+        (label: info.nationalIdLabel, value: info.nationalId),
+      ...info.extraRows
+          .where((row) => row.value.trim().isNotEmpty)
+          .map((row) => (label: row.label, value: row.value)),
+    ];
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFD6E0EC)),
+      ),
+      child: entries.isEmpty
+          ? const Text('اطلاعات بانکی ثبت نشده است.')
+          : Column(
+              children: entries
+                  .map(
+                    (entry) => Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: entry.value.trim()),
+                          );
+                        },
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                entry.label.trim().isEmpty
+                                    ? 'اطلاعات بانکی'
+                                    : entry.label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF52627A),
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              SizedBox(
+                                width: double.infinity,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    entry.value,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textDirection: TextDirection.ltr,
+                                    textAlign: TextAlign.left,
+                                    style: const TextStyle(
+                                      fontFamily: 'Roboto',
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF182B52),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:khesht/controllers/invoice_controller.dart';
 import 'package:khesht/controllers/main_controller.dart';
 import 'package:khesht/controllers/person_controller.dart';
+import 'package:khesht/controllers/supplier_controller.dart';
 import 'package:khesht/controllers/sync_controller.dart';
 import 'package:khesht/models/address_model.dart';
 import 'package:khesht/models/invoice_model.dart';
@@ -53,6 +54,7 @@ class _CustomerListItemState extends State<CustomerListItem>
   static const _freightPhoneTag = 'customer_freight_carrier';
   static const double _loadCardHeight = 91;
   final PersonController _personController = Get.find();
+  final SupplierController _supplierController = Get.find();
   final InvoiceController _invoiceController = Get.find();
   final MainController _mainController = Get.find();
   double _callPrioritySwipeOffset = 0;
@@ -960,7 +962,8 @@ class _CustomerListItemState extends State<CustomerListItem>
 
   @override
   Widget build(BuildContext context) {
-    final customerRemain = widget.person.summary.remain;
+    final customerRemain =
+        _personController.unifiedRemainForCustomer(widget.person);
     final isCallPriority = _personController.isCallPriorityCustomer(
       widget.person,
     );
@@ -1479,8 +1482,12 @@ class _CustomerListItemState extends State<CustomerListItem>
                     ),
                     const SizedBox(height: 7),
                     InkWell(
-                      onTap: () {
-                        if (customerRemain == 0) {
+                      onTap: () async {
+                        await _supplierController.loadSuppliers();
+                        if (!mounted) return;
+                        final smsRemain = _personController
+                            .unifiedRemainForCustomer(widget.person);
+                        if (smsRemain == 0) {
                           Get.snackbar(
                             'ارسال پیامک',
                             'مانده حساب مشتری 0 است و پیامک مانده ارسال نمی‌شود.',
@@ -1490,6 +1497,7 @@ class _CustomerListItemState extends State<CustomerListItem>
                         CustomerDialogs.confirmRemindSms(
                           context,
                           widget.person,
+                          remainOverride: smsRemain,
                         );
                       },
                       onDoubleTap: _openCustomerSms,

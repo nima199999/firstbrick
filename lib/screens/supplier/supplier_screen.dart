@@ -20,6 +20,7 @@ import 'package:khesht/services/android_service.dart';
 import 'package:khesht/services/report_drawer.dart';
 import 'package:khesht/services/sms_helper.dart';
 import 'package:khesht/services/sms_message_generator.dart';
+import 'package:khesht/services/supplier_payment_info_service.dart';
 import 'package:khesht/ui/dialogs/customer_dialogs.dart';
 import 'package:khesht/ui/dialogs/date_picker.dart';
 import 'package:khesht/ui/dialogs/invoice_dialogs.dart';
@@ -45,6 +46,33 @@ import 'package:khesht/utils/theme.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 
 import '../../models/pay_model.dart';
+
+String _englishDigits(String value) {
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  const arabic = '٠١٢٣٤٥٦٧٨٩';
+  return value.runes.map((rune) {
+    final character = String.fromCharCode(rune);
+    final persianIndex = persian.indexOf(character);
+    if (persianIndex >= 0) return '0123456789'[persianIndex];
+    final arabicIndex = arabic.indexOf(character);
+    if (arabicIndex >= 0) return '0123456789'[arabicIndex];
+    return character;
+  }).join();
+}
+
+class _EnglishDigitsFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final text = _englishDigits(newValue.text);
+    return newValue.copyWith(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}
 
 class _SupplierPalette {
   static const navy = Color(0xFF101D2B);
@@ -692,26 +720,32 @@ class _SupplierScreenState extends State<SupplierScreen>
                                   element.syncStatus != SyncStatus.deleted,
                             )
                             .toList();
-                        return ListView.builder(
-                          itemCount: list.length,
-                          itemBuilder: (context, index) {
-                            return ListTile(
-                              title: PayListItem(
-                                pay: list[index],
-                                person: cont.selectedSupplier,
-                                isSupplier: true,
-                                isSettlement:
-                                    _settlementSupplierUuid ==
-                                        cont.selectedSupplier.uuid &&
-                                    _settlementPayKey ==
-                                        _payReportGroupKey(list[index]),
-                                onDelete: () {
-                                  _supplierController.reloadSupplier();
-                                  unawaited(_loadSupplierSettlementPay());
-                                },
+                        return ListView(
+                          padding: const EdgeInsets.only(bottom: 24),
+                          children: [
+                            _SupplierPaymentInfoCard(
+                              key: ValueKey(cont.selectedSupplier.uuid),
+                              supplierUuid: cont.selectedSupplier.uuid,
+                              supplierName: cont.selectedSupplier.name,
+                            ),
+                            ...list.map(
+                              (pay) => ListTile(
+                                title: PayListItem(
+                                  pay: pay,
+                                  person: cont.selectedSupplier,
+                                  isSupplier: true,
+                                  isSettlement:
+                                      _settlementSupplierUuid ==
+                                          cont.selectedSupplier.uuid &&
+                                      _settlementPayKey == _payReportGroupKey(pay),
+                                  onDelete: () {
+                                    _supplierController.reloadSupplier();
+                                    unawaited(_loadSupplierSettlementPay());
+                                  },
+                                ),
                               ),
-                            );
-                          },
+                            ),
+                          ],
                         );
                       },
                     ),
@@ -1329,11 +1363,13 @@ class _SupplierScreenState extends State<SupplierScreen>
           .map((item) => item.phone),
       supplier.phone,
     ]);
+    final smsRemain = _supplierController.unifiedRemainForSupplier(supplier);
     final initialMessage = SmsMessageGenerator.statementLink(
       supplier,
       extension: 'pdf',
       fromDate: fromDate?.toDateTime(),
       toDate: toDate?.toDateTime(),
+      remainOverride: smsRemain,
     );
     if (!mounted) return;
     Future<List<Report>>? preparedReportsFuture;
@@ -1373,6 +1409,7 @@ class _SupplierScreenState extends State<SupplierScreen>
         extension: 'pdf',
         fromDate: range.fromDate?.toDateTime(),
         toDate: range.toDate.toDateTime(),
+        remainOverride: _supplierController.unifiedRemainForSupplier(supplier),
       );
     }
 
@@ -2149,6 +2186,383 @@ class _SupplierScreenState extends State<SupplierScreen>
             )
           : Container(),
     );
+  }
+}
+
+class _SupplierPaymentInfoCard extends StatefulWidget {
+  const _SupplierPaymentInfoCard({
+    super.key,
+    required this.supplierUuid,
+    required this.supplierName,
+  });
+
+  final String? supplierUuid;
+  final String supplierName;
+
+  @override
+  State<_SupplierPaymentInfoCard> createState() =>
+      _SupplierPaymentInfoCardState();
+}
+
+class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
+  final _fullNameLabelController = TextEditingController();
+  final _cardLabelController = TextEditingController(text: 'شماره کارت');
+  final _shebaLabelController = TextEditingController(text: 'شماره شبا');
+  final _nationalIdLabelController = TextEditingController(text: 'شماره ملی');
+  final _cardController = TextEditingController();
+  final _shebaController = TextEditingController();
+  final _nationalIdController = TextEditingController();
+  final _fullNameController = TextEditingController();
+  bool _loading = true;
+  bool _saving = false;
+  bool _locked = false;
+  bool _showDefaultRow = true;
+  final List<_ExtraPaymentRow> _extraRows = [];
+  final Map<TextEditingController, FocusNode> _focusNodes = {};
+  Timer? _saveAfterFocusLossTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    if (!_loading) {
+      unawaited(_persistCurrentInfo());
+    }
+    _fullNameLabelController.dispose();
+    _cardLabelController.dispose();
+    _shebaLabelController.dispose();
+    _nationalIdLabelController.dispose();
+    _cardController.dispose();
+    _shebaController.dispose();
+    _nationalIdController.dispose();
+    _fullNameController.dispose();
+    for (final row in _extraRows) {
+      row.dispose();
+    }
+    _saveAfterFocusLossTimer?.cancel();
+    for (final node in _focusNodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final uuid = widget.supplierUuid;
+    if (uuid == null || uuid.isEmpty) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    final info = await SupplierPaymentInfoService.load(uuid);
+    if (!mounted || uuid != widget.supplierUuid) return;
+    _fullNameLabelController.text = info.fullNameLabel;
+    _cardLabelController.text = info.cardNumberLabel;
+    _shebaLabelController.text = info.shebaNumberLabel;
+    _nationalIdLabelController.text = info.nationalIdLabel;
+    _cardController.text = _englishDigits(info.cardNumber);
+    _shebaController.text = _englishDigits(info.shebaNumber);
+    _nationalIdController.text = _englishDigits(info.nationalId);
+    _fullNameController.text = _englishDigits(info.fullName);
+    _extraRows
+      ..clear()
+      ..addAll(
+        info.extraRows.map(
+          (row) => _ExtraPaymentRow(
+            label: row.label,
+            value: _englishDigits(row.value),
+          ),
+        ),
+      );
+    for (final legacy in [
+      (label: info.cardNumberLabel, value: info.cardNumber),
+      (label: info.shebaNumberLabel, value: info.shebaNumber),
+      (label: info.nationalIdLabel, value: info.nationalId),
+    ]) {
+      if (legacy.value.trim().isNotEmpty &&
+          !_extraRows.any(
+            (row) =>
+                row.label.text.trim() == legacy.label.trim() &&
+                row.value.text.trim() == legacy.value.trim(),
+          )) {
+        _extraRows.add(
+          _ExtraPaymentRow(label: legacy.label, value: legacy.value),
+        );
+      }
+    }
+    setState(() {
+      _loading = false;
+      _locked = _hasNumericValues;
+    });
+  }
+
+  bool get _hasNumericValues =>
+      (_showDefaultRow && _fullNameController.text.trim().isNotEmpty) ||
+      _extraRows.any((row) => row.value.text.trim().isNotEmpty);
+
+  void _addExtraRow() {
+    setState(() {
+      _locked = false;
+      _extraRows.add(_ExtraPaymentRow());
+    });
+  }
+
+  FocusNode _focusNodeFor(TextEditingController controller) {
+    final existing = _focusNodes[controller];
+    if (existing != null) return existing;
+    final node = FocusNode();
+    node.addListener(_scheduleSaveAfterFocusLoss);
+    _focusNodes[controller] = node;
+    return node;
+  }
+
+  void _scheduleSaveAfterFocusLoss() {
+    _saveAfterFocusLossTimer?.cancel();
+    _saveAfterFocusLossTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted || _loading || _locked || _saving) return;
+      if (_focusNodes.values.any((node) => node.hasFocus)) return;
+      unawaited(_save());
+    });
+  }
+
+  Future<void> _save() async {
+    final uuid = widget.supplierUuid;
+    if (uuid == null || uuid.isEmpty) return;
+    if (_showDefaultRow &&
+        _fullNameLabelController.text.trim().isEmpty &&
+        _fullNameController.text.trim().isEmpty) {
+      setState(() => _showDefaultRow = false);
+    }
+    final emptyRows = _extraRows
+        .where(
+          (row) =>
+              row.label.text.trim().isEmpty && row.value.text.trim().isEmpty,
+        )
+        .toList();
+    for (final row in emptyRows) {
+      row.dispose();
+    }
+    _extraRows.removeWhere(emptyRows.contains);
+    setState(() => _saving = true);
+    await _persistCurrentInfo();
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      _locked = _hasNumericValues;
+    });
+  }
+
+  Future<void> _persistCurrentInfo() async {
+    final uuid = widget.supplierUuid;
+    if (uuid == null || uuid.isEmpty) return;
+    await SupplierPaymentInfoService.save(
+      uuid,
+      SupplierPaymentInfo(
+        fullNameLabel: _fullNameLabelController.text,
+        cardNumberLabel: _cardLabelController.text,
+        shebaNumberLabel: _shebaLabelController.text,
+        nationalIdLabel: _nationalIdLabelController.text,
+        cardNumber: _cardController.text,
+        shebaNumber: _shebaController.text,
+        nationalId: _nationalIdController.text,
+        fullName: _fullNameController.text,
+        extraRows: _extraRows
+            .map(
+              (row) => SupplierPaymentExtraRow(
+                label: row.label.text,
+                value: row.value.text,
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: _loading
+          ? const SizedBox(
+              height: 80,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : ExpansionTile(
+              initiallyExpanded: false,
+              tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              title: const Text(
+                'اطلاعات تامین کننده',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              controlAffinity: ListTileControlAffinity.leading,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'افزودن آیتم',
+                    icon: const Icon(Icons.add),
+                    onPressed: _addExtraRow,
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: _locked ? 'باز کردن قفل برای ویرایش' : 'قفل کردن اطلاعات',
+                    icon: Icon(_locked ? Icons.lock_outline : Icons.lock_open_outlined),
+                    onPressed: () => setState(() => _locked = !_locked),
+                  ),
+                ],
+              ),
+              children: [
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'برای پرداخت وجه یا چک به این تامین‌کننده',
+                    style: TextStyle(color: Colors.black54, fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (_showDefaultRow)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _stackedField(
+                      _fullNameController,
+                      _fullNameLabelController,
+                      Icons.person_outline,
+                      ltr: true,
+                      numeric: true,
+                      copyable: true,
+                    ),
+                  ),
+                ..._extraRows.map(
+                  (row) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _stackedField(
+                      row.value,
+                      row.label,
+                      Icons.person_outline,
+                      ltr: true,
+                      numeric: true,
+                      copyable: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+      );
+  }
+
+  Widget _field(
+    TextEditingController controller,
+    IconData icon, {
+    bool ltr = false,
+    String? hint,
+    bool copyable = false,
+    bool numeric = false,
+    bool outlined = true,
+  }) {
+    return TextField(
+      controller: controller,
+      focusNode: _focusNodeFor(controller),
+      readOnly: _locked,
+      keyboardType: numeric ? TextInputType.number : TextInputType.text,
+      inputFormatters: numeric ? [_EnglishDigitsFormatter()] : null,
+      style: numeric ? const TextStyle(fontFamily: 'Roboto') : null,
+      textDirection: ltr ? TextDirection.ltr : TextDirection.rtl,
+      textAlign: ltr ? TextAlign.left : TextAlign.right,
+      decoration: InputDecoration(
+        hintText: hint,
+        prefixIcon: Icon(icon),
+        isDense: true,
+        border: outlined ? const OutlineInputBorder() : InputBorder.none,
+      ),
+      onTap: copyable
+          ? () async {
+              final value = _englishDigits(controller.text.trim());
+              if (value.isEmpty) return;
+              await Clipboard.setData(ClipboardData(text: value));
+            }
+          : null,
+    );
+  }
+
+  Widget _stackedField(
+    TextEditingController controller,
+    TextEditingController labelController,
+    IconData icon, {
+    bool ltr = false,
+    String? hint,
+    bool copyable = false,
+    bool numeric = false,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+          decoration: BoxDecoration(
+            border: Border.all(color: Colors.black26),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: _field(
+                  controller,
+                  icon,
+                  ltr: ltr,
+                  hint: hint,
+                  copyable: copyable,
+                  numeric: numeric,
+                  outlined: false,
+                ),
+              ),
+              Positioned(
+                top: -13,
+                right: 10,
+                child: Container(
+                  color: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  width: 170,
+                  child: TextField(
+                    controller: labelController,
+                    focusNode: _focusNodeFor(labelController),
+                    readOnly: _locked,
+                    keyboardType: TextInputType.text,
+                    textAlign: TextAlign.right,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 4),
+                      border: InputBorder.none,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ExtraPaymentRow {
+  _ExtraPaymentRow({String label = '', String value = ''})
+      : label = TextEditingController(text: label),
+        value = TextEditingController(text: value);
+
+  final TextEditingController label;
+  final TextEditingController value;
+
+  void dispose() {
+    label.dispose();
+    value.dispose();
   }
 }
 

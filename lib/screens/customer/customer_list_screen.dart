@@ -18,7 +18,6 @@ import 'package:khesht/ui/dialogs/backup_dialog.dart';
 import 'package:khesht/ui/items/customer_list_item.dart';
 import 'package:khesht/ui/widgets/search_history_button.dart';
 import 'package:khesht/utils/colors.dart';
-import 'package:khesht/utils/constants.dart';
 import 'package:khesht/utils/dimensions.dart';
 import 'package:khesht/utils/getx_id.dart';
 import 'package:khesht/utils/jalali_date.dart';
@@ -29,10 +28,10 @@ import 'package:khesht/utils/theme.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 
 class CustomerListScreen extends StatefulWidget {
-  const CustomerListScreen({Key? key}) : super(key: key);
+  const CustomerListScreen({super.key});
 
   @override
-  _CustomerListScreenState createState() => _CustomerListScreenState();
+  State<CustomerListScreen> createState() => _CustomerListScreenState();
 }
 
 enum _InitialDataSource { server, local }
@@ -65,7 +64,6 @@ class _CustomerListScreenState extends State<CustomerListScreen>
   bool _dailySalesCardHidden = false;
   bool _layoutUpdateScheduled = false;
   bool _scrolledDown = false;
-  Future<List<DailySalesCustomer>>? _dailyInvoiceCustomers;
   Future<List<DailySalesDay>>? _weeklySalesDays;
   int? _expandedWeeklyDayKey;
   bool _restoredScrollOffset = false;
@@ -365,7 +363,6 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     final pinnedHeaderBottom = MediaQuery.paddingOf(context).top + 58 + 76;
     if (resultCardBottom.dy <= pinnedHeaderBottom && mounted) {
       _showDailyInvoiceCustomers = false;
-      _dailyInvoiceCustomers = null;
       _weeklySalesDays = null;
       _expandedWeeklyDayKey = null;
       _scheduleLayoutUpdate();
@@ -501,7 +498,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         _restoredScrollOffset = true;
         _scrollController.jumpTo(_personController.customersScrollOffset);
       } catch (e) {
-        print(e);
+        debugPrint(e.toString());
       }
     });
   }
@@ -538,7 +535,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                   },
                   child: CustomScrollView(
                     controller: _scrollController,
-                    cacheExtent: 220,
+                    scrollCacheExtent: ScrollCacheExtent.pixels(220),
                     physics: const AlwaysScrollableScrollPhysics(
                       parent: BouncingScrollPhysics(),
                     ),
@@ -697,12 +694,6 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     await _personController.openNewCustomerFromToolbar();
   }
 
-  Future<bool> _handleCustomerCardTap(Person customer) async {
-    if (!_personController.hasPendingUnknownIncomingCallNumber) return false;
-    await _personController.attachPendingUnknownNumberToCustomer(customer);
-    return true;
-  }
-
   Widget _buildCustomerSliver(List<Person> customers) {
     if (customers.isEmpty) {
       return SliverFillRemaining(
@@ -733,7 +724,6 @@ class _CustomerListScreenState extends State<CustomerListScreen>
               child: CustomerListItem(
                 key: customerKey,
                 person: person,
-                onBeforeTap: () => _handleCustomerCardTap(person),
                 onTap: () => _personController.setCustomersScrollOffset(
                   _scrollController.offset,
                 ),
@@ -771,105 +761,13 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     ];
   }
 
-  Widget _buildHero() {
-    return SafeArea(
-      bottom: false,
-      child: SizedBox(
-        height: 190,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(30),
-                ),
-                child: CustomPaint(
-                  painter: _CustomerArchPainter(),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
-            Positioned(
-              top: 18,
-              right: 20,
-              child: Row(
-                textDirection: ui.TextDirection.rtl,
-                children: [
-                  const Icon(
-                    Icons.view_in_ar_rounded,
-                    color: Color(0xFFF08B1D),
-                    size: 43,
-                  ),
-                  const SizedBox(width: 7),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text(
-                        'دنیای آجر',
-                        style: TextStyle(
-                          color: Color(0xFF0C1B35),
-                          fontSize: 25,
-                          fontWeight: FontWeight.w900,
-                          height: 1,
-                        ),
-                      ),
-                      Text(
-                        'مدیریت خرید و فروش',
-                        style: TextStyle(
-                          color: const Color(0xFF0C1B35).withOpacity(.58),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Positioned(
-              right: 20,
-              bottom: 18,
-              child: Row(
-                textDirection: ui.TextDirection.rtl,
-                children: [
-                  Container(
-                    width: 53,
-                    height: 53,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE4ECF7),
-                      borderRadius: BorderRadius.circular(17),
-                    ),
-                    child: const Icon(
-                      Icons.people_alt_outlined,
-                      color: Color(0xFF123A73),
-                      size: 31,
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  const Text(
-                    'مشتریان',
-                    style: TextStyle(
-                      color: Color(0xFF0C1B35),
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildSearchBox() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 9),
       child: Container(
         height: 55,
         decoration: BoxDecoration(
-          color: Colors.white.withOpacity(.92),
+          color: Colors.white.withValues(alpha: .92),
           borderRadius: BorderRadius.circular(19),
           border: Border.all(color: const Color(0xFFD3DDEB)),
           boxShadow: const [
@@ -949,68 +847,6 @@ class _CustomerListScreenState extends State<CustomerListScreen>
               ),
             )
           : const SizedBox.shrink(),
-    );
-  }
-
-  Widget _buildStats(List<Person> customers) {
-    final totalSell = customers.fold<int>(
-      0,
-      (sum, person) => sum + person.summary.totalSell,
-    );
-    final totalReceive = customers.fold<int>(
-      0,
-      (sum, person) => sum + person.summary.totalReceive,
-    );
-    final totalRemain = customers.fold<int>(
-      0,
-      (sum, person) => sum + person.summary.remain,
-    );
-    final remainColor = totalRemain < 0
-        ? const Color(0xFFB92F36)
-        : const Color(0xFF27834C);
-    final remainBackground = totalRemain < 0
-        ? const Color(0xFFFFEDEF)
-        : const Color(0xFFEAF7EE);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 2, 14, 13),
-      child: Row(
-        children: [
-          _CustomerStatCard(
-            title: 'تعداد',
-            value: _customerDigits(customers.length.toString()),
-            icon: Icons.people_alt_outlined,
-            color: const Color(0xFF142B4A),
-            background: const Color(0xFFEAF0F8),
-          ),
-          const SizedBox(width: 7),
-          _CustomerStatCard(
-            title: 'فروش',
-            value: _customerMoney(totalSell),
-            suffix: 'میلیون تومان',
-            icon: Icons.shopping_bag_outlined,
-            color: const Color(0xFF27834C),
-            background: const Color(0xFFEAF7EE),
-          ),
-          const SizedBox(width: 7),
-          _CustomerStatCard(
-            title: 'دریافتی',
-            value: _customerMoney(totalReceive),
-            suffix: 'میلیون تومان',
-            icon: Icons.credit_card_outlined,
-            color: const Color(0xFF203E73),
-            background: const Color(0xFFEAF0FB),
-          ),
-          const SizedBox(width: 7),
-          _CustomerStatCard(
-            title: 'مانده حساب',
-            value: _customerMoney(totalRemain.abs()),
-            suffix: 'میلیون تومان',
-            icon: Icons.account_balance_wallet_outlined,
-            color: remainColor,
-            background: remainBackground,
-          ),
-        ],
-      ),
     );
   }
 
@@ -1478,8 +1314,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                 )
               : FutureBuilder<DailySalesComparison>(
                   future: _dailySalesComparison,
-                  builder: (context, comparisonSnapshot) {
-                    final comparison = comparisonSnapshot.data;
+                  builder: (context, _) {
                     return Column(
                       children: [
                         SizedBox(
@@ -1542,13 +1377,16 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                                       _showDailyInvoiceCustomers =
                                           showInvoiceCustomers;
                                       if (showInvoiceCustomers) {
+                                        _expandedWeeklyDayKey = null;
                                         _weeklySalesDays = _reportController
                                             .dailySalesByCurrentMonth();
+                                      } else {
+                                        _expandedWeeklyDayKey = null;
                                       }
                                     });
                                   },
                                   child: _dailySummaryMetric(
-                                    title: 'روزهای هفته',
+                                    title: 'فاکتور',
                                     value: summary.invoiceCount,
                                     color: const Color(0xFF245DCE),
                                     suffix: '',
@@ -1582,8 +1420,6 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                             ],
                           ),
                         ),
-                        if (_showDailyInvoiceCustomers)
-                          _dailyComparisonPanel(comparison: comparison),
                       ],
                     );
                   },
@@ -1680,7 +1516,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
       decoration: BoxDecoration(
         color: const Color(0xFFFFF4E5),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFDDA56C).withOpacity(0.55)),
+        border: Border.all(color: const Color(0xFFDDA56C).withValues(alpha: 0.55)),
       ),
       child: Column(
         children: [
@@ -1691,7 +1527,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFDDA56C).withOpacity(0.18),
+                  color: const Color(0xFFDDA56C).withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Icon(
@@ -1808,7 +1644,9 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         }
         final now = DateTime.now();
         final todayStart = DateTime(now.year, now.month, now.day);
-        final days = (snapshot.data ?? const <DailySalesDay>[]).toList()
+        final days = (snapshot.data ?? const <DailySalesDay>[])
+            .where((day) => !day.date.isAfter(todayStart))
+            .toList()
           ..sort((a, b) {
             int distanceFromToday(DateTime date) {
               final day = DateTime(date.year, date.month, date.day);
@@ -1849,84 +1687,14 @@ class _CustomerListScreenState extends State<CustomerListScreen>
               ),
               number: number,
             ),
+            FutureBuilder<DailySalesComparison>(
+              future: _dailySalesComparison,
+              builder: (context, comparisonSnapshot) =>
+                  _dailyComparisonPanel(comparison: comparisonSnapshot.data),
+            ),
           ],
         );
       },
-    );
-  }
-
-  Widget _dailyDateCard() {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Center(
-        child: Text(
-          AppDate.longDate(DateTime.now()),
-          textAlign: TextAlign.center,
-          style: AppTheme.titleMedium(context)
-              .copyWith(color: AppColors.navyText, fontWeight: FontWeight.w800),
-        ),
-      ),
-    );
-  }
-
-  Widget _dailyInvoicesHeader() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(8, 6, 8, 4),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFF245DCE),
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF245DCE).withOpacity(0.16),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        textDirection: ui.TextDirection.rtl,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.18),
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: const Icon(
-              Icons.receipt_long_rounded,
-              color: Colors.white,
-              size: 19,
-            ),
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'فاکتورهای امروز',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'گزارش فروش و سود مشتریان',
-                  style: TextStyle(
-                    color: Color(0xFFDCE8FF),
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1951,9 +1719,9 @@ class _CustomerListScreenState extends State<CustomerListScreen>
           SizedBox(
             width: 78,
             child: Transform.translate(
-              offset: Offset(-30, 0),
+              offset: Offset(-2, 0),
               child: Text(
-                'مبلغ خرید',
+                'مبلغ فروش',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Color(0xFF245DCE),
@@ -2093,13 +1861,9 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       elevation: 0,
-      color: isToday ? const Color(0xFFDCEBFF) : const Color(0xFFFFFBF4),
+      color: isToday ? const Color(0xFFFFF3CD) : const Color(0xFFFFFBF4),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(4),
-        side: BorderSide(
-          color: isToday ? const Color(0xFF5B8FE8) : Colors.transparent,
-          width: isToday ? 1.4 : 0,
-        ),
       ),
       child: InkWell(
         onTap: () => setState(() {
@@ -2167,7 +1931,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                 width: 32,
                 height: 32,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF245DCE).withOpacity(0.12),
+                  color: const Color(0xFF245DCE).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: const Icon(
@@ -2182,7 +1946,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'نتیجه هفته جاری',
+                      'نتیجه هفت روز اخیر',
                       style: TextStyle(
                         color: Color(0xFF182B52),
                         fontSize: 13,
@@ -2190,14 +1954,6 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                       ),
                     ),
                     SizedBox(height: 2),
-                    Text(
-                      'جمع از ابتدای هفته تا امروز',
-                      style: TextStyle(
-                        color: Color(0xFF64748B),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -2259,63 +2015,6 @@ class _CustomerListScreenState extends State<CustomerListScreen>
       ],
     );
   }
-
-  Widget _dailyMetric(
-    String title,
-    int amount,
-    NumberFormat number,
-    Color valueColor, {
-    bool scaleDown = false,
-  }) => Column(
-    children: [
-      Text(title, style: TextStyle(color: Colors.grey.shade700, fontSize: 12)),
-      const SizedBox(height: 3),
-      Text(
-        number.format(scaleDown ? amount ~/ 10000000 : amount),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: valueColor,
-        ),
-      ),
-    ],
-  );
-
-  Widget _dailySalesComparisonValue({
-    required bool sales,
-    required NumberFormat number,
-  }) => FutureBuilder<DailySalesComparison>(
-    future: _dailySalesComparison,
-    builder: (context, snapshot) {
-      if (snapshot.data == null) return const SizedBox(height: 28);
-      final difference = sales
-          ? snapshot.data!.salesDifference
-          : snapshot.data!.profitDifference;
-      final differenceColor = difference >= 0 ? Colors.green : Colors.red;
-      return Column(
-        children: [
-          const Text(
-            'اختلاف تجمیعی با ماه قبل',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 8, color: Colors.black54),
-          ),
-          Text(
-            number.format(difference.abs() ~/ 10000000),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: differenceColor,
-            ),
-          ),
-        ],
-      );
-    },
-  );
 
   Future<void> _editDailyPurchasePrices(DailySalesSummary summary) async {
     final lines = summary.purchaseLines;
@@ -2646,8 +2345,8 @@ class _CustomerArchPainter extends CustomPainter {
         end: Alignment.bottomRight,
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, background);
-    final brick = Paint()..color = const Color(0xFFD7A16E).withOpacity(.38);
-    final darkBrick = Paint()..color = const Color(0xFFA96337).withOpacity(.25);
+    final brick = Paint()..color = const Color(0xFFD7A16E).withValues(alpha: .38);
+    final darkBrick = Paint()..color = const Color(0xFFA96337).withValues(alpha: .25);
     final archWidth = size.width * .62;
     final base = size.height * .82;
     for (var i = 0; i < 4; i++) {
@@ -2679,7 +2378,7 @@ class _CustomerArchPainter extends CustomPainter {
     }
     final wash = Paint()
       ..shader = LinearGradient(
-        colors: [Colors.transparent, const Color(0xFFF8FBFF).withOpacity(.9)],
+        colors: [Colors.transparent, const Color(0xFFF8FBFF).withValues(alpha: .9)],
         begin: Alignment.centerLeft,
         end: Alignment.centerRight,
       ).createShader(Offset.zero & size);
