@@ -112,8 +112,8 @@ class SyncService {
         client ??
         Dio(
           BaseOptions(
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 45),
+            connectTimeout: const Duration(seconds: 20),
+            receiveTimeout: const Duration(seconds: 60),
             headers: const {'Accept': 'application/json'},
           ),
         );
@@ -231,11 +231,46 @@ class SyncService {
       } catch (error) {
         final response = error is DioException ? error.response : null;
         final status = response?.statusCode;
+        if (state.since != null && state.cursor == null) {
+          try {
+            // Some deployed API builds accept a full page but reject the
+            // optional incremental `since` parameter. Retry once without it
+            // so download can still complete from the same server.
+            final fullResponse = await dio.get<dynamic>(
+              '${AppConstants.baseUrl}/sync/person-page',
+              queryParameters: {
+                'table': table,
+              },
+            );
+            final body = fullResponse.data;
+            final page = body is Map ? body['data'] : null;
+            if (page is Map &&
+                page['table'] == table &&
+                page['snapshot'] is String &&
+                DateTime.tryParse(page['snapshot'] as String) != null &&
+                page['records'] is List &&
+                page.containsKey('next_cursor') &&
+                (page['records'] as List).every(
+                  (record) => record is Map<String, dynamic>,
+                )) {
+              return page;
+            }
+          } catch (_) {
+            // Keep the original error handling and retry policy below.
+          }
+        }
         if (status == 404 || status == 405) {
-          throw SyncDownloadException(
-            'نسخهٔ جدید وب‌سرویس برای دریافت مرحله‌ای هنوز روی سرور فعال نیست.',
-            error,
-          );
+          try {
+            // Some deployed servers expose the first paged response but fail
+            // on the cursor request. Fall back to the existing table endpoint
+            // so one broken page does not leave every local change pending.
+            return await _requestLegacyPage(dio, table, state);
+          } catch (fallbackError) {
+            throw SyncDownloadException(
+              'دریافت بخش $table از سرور انجام نشد.',
+              fallbackError,
+            );
+          }
         }
         if (attempt >= 3 ||
             (status != null &&
@@ -259,6 +294,50 @@ class SyncService {
         }
       }
     }
+  }
+
+  static Future<Map<dynamic, dynamic>> _requestLegacyPage(
+    Dio dio,
+    String table,
+    _DownloadCheckpoint state,
+  ) async {
+    final endpoint = _legacyEndpoint(table);
+    final response = await dio.get<dynamic>(
+      '${AppConstants.baseUrl}/$endpoint',
+    );
+    final body = response.data;
+    dynamic payload = body is Map && body.containsKey('data')
+        ? body['data']
+        : body;
+    if (payload is Map) {
+      for (final key in const ['items', 'records', 'list', 'results']) {
+        final nested = payload[key];
+        if (nested is List) {
+          payload = nested;
+          break;
+        }
+      }
+    }
+    if (payload is! List ||
+        !payload.every((record) => record is Map<String, dynamic>)) {
+      throw FormatException('Invalid legacy response for $endpoint');
+    }
+
+    return <String, dynamic>{
+      'table': table,
+      'snapshot': state.snapshot ?? DateTime.now().toUtc().toIso8601String(),
+      'records': payload,
+      'next_cursor': null,
+    };
+  }
+
+  static String _legacyEndpoint(String table) {
+    return table
+        .replaceAllMapped(
+          RegExp(r'([a-z0-9])([A-Z])'),
+          (match) => '${match.group(1)}_${match.group(2)}',
+        )
+        .toLowerCase();
   }
 
   // Save referenced tables before their dependent records.

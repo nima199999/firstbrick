@@ -42,8 +42,8 @@ class Factory {
             address: json['address'],
             discount: double.tryParse(json['discount'].toString())??0,
             isActive: json['is_active']==1,
-            createdAt: json['created_at'] != null ? DateTime.parse(json['created_at']) : null,
-            updatedAt: json['updated_at'] != null ? DateTime.parse(json['updated_at']) : null,
+            createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+            updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
           syncStatus: SyncStatus.synced
           );
 

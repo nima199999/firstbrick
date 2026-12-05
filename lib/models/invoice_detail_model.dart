@@ -110,10 +110,10 @@ class InvoiceDetail {
       ),
       colorUuid: json['color_uuid'] ?? "",
       createdAt: json['created_at'] != null
-          ? DateTime.parse(json['created_at'])
+          ? DateTime.tryParse(json['created_at'].toString())
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.parse(json['updated_at'])
+          ? DateTime.tryParse(json['updated_at'].toString())
           : null,
       isMiscellaneous: json['is_miscellaneous'] == true ||
           json['is_miscellaneous'] == 1,

@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:intl/intl.dart';
 import 'package:khesht/models/invoice_model.dart';
 import 'package:khesht/utils/constants.dart';
 
@@ -13,24 +12,15 @@ class BasicApiService<T> {
   BasicApiService(this.endPoint,this.fromJson) {
     _dio.options.headers={'X-Requested-With':'XMLHttpRequest',
       'Connection':'keep-alive','Content-Type':'application/json'};
-    _dio.options.connectTimeout = const Duration(seconds: 10);
-    _dio.options.sendTimeout = const Duration(seconds: 30);
-    _dio.options.receiveTimeout = const Duration(seconds: 20);
+    _dio.options.connectTimeout = const Duration(seconds: 20);
+    _dio.options.sendTimeout = const Duration(seconds: 60);
+    _dio.options.receiveTimeout = const Duration(seconds: 60);
   }
 
   Future<List<T>> fetchData({DateTime? latestUpdatedAt}) async {
     try {
-      // تبدیل تاریخ به فرمت 'yyyy-MM-dd'
-      final formattedDate = latestUpdatedAt != null
-          ? DateFormat('yyyy-MM-dd').format(latestUpdatedAt)
-          : null;
-
-      // اضافه کردن تاریخ به URL (اگر وجود داشته باشد)
       final response = await _dio.get(
         '${AppConstants.baseUrl}/$endPoint',
-        queryParameters: formattedDate != null
-            ? {'last_update': formattedDate}
-            : null,
       );
       if (response.statusCode == 200) {
         final payload = response.data is Map

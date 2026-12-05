@@ -347,8 +347,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
 
   void _handleScrollSettled(ScrollDirection direction) {
     _dismissOffscreenIncomingCallCards();
-    if (!_showDailyInvoiceCustomers ||
-        direction != ScrollDirection.reverse) {
+    if (!_showDailyInvoiceCustomers || direction != ScrollDirection.reverse) {
       return;
     }
 
@@ -565,8 +564,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                       ),
                       SliverToBoxAdapter(child: _buildBackupBanner()),
                       SliverOffstage(
-                        offstage:
-                            _searchFocused.value || _dailySalesCardHidden,
+                        offstage: _searchFocused.value || _dailySalesCardHidden,
                         // Keep completed sales futures mounted during search
                         // so revealing the card does not resize it twice.
                         sliver: SliverToBoxAdapter(
@@ -603,8 +601,8 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                   ),
                 ),
               ),
-        ),
-  );
+            ),
+    );
   }
 
   Widget _modernHeader(BuildContext context) {
@@ -630,52 +628,91 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                   icon: const Icon(Icons.menu, color: Colors.white, size: 32),
                 ),
                 const Spacer(),
-                const Text(
-                  'دنیای آجر',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                  ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'دنیای آجر',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Obx(() {
+                      final isSending =
+                          _syncController.syncingStatus.value ==
+                          SyncProgressStatus.sending;
+                      if (!isSending) return const SizedBox.shrink();
+
+                      final currentTable = _syncController.syncing.value;
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 9,
+                            height: 9,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.5,
+                              color: Color(0xFFFFC857),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 145),
+                            child: Text(
+                              currentTable.isEmpty
+                                  ? 'در حال ارسال به سرور'
+                                  : currentTable,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFFFC857),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    }),
+                  ],
                 ),
                 const Spacer(),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Obx(
-                      () {
-                        final hasUnknownCall = _personController
-                            .unknownIncomingCallPending
-                            .value;
-                        return AnimatedBuilder(
-                          animation: _unknownCustomerPulse,
-                          builder: (context, child) => Transform.scale(
-                            scale: hasUnknownCall
-                                ? 1 + (_unknownCustomerPulse.value * 0.12)
-                                : 1,
-                            child: Container(
-                              decoration: BoxDecoration(
+                    Obx(() {
+                      final hasUnknownCall =
+                          _personController.unknownIncomingCallPending.value;
+                      return AnimatedBuilder(
+                        animation: _unknownCustomerPulse,
+                        builder: (context, child) => Transform.scale(
+                          scale: hasUnknownCall
+                              ? 1 + (_unknownCustomerPulse.value * 0.12)
+                              : 1,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: hasUnknownCall
+                                  ? const Color(0xFFFFB300)
+                                  : Colors.transparent,
+                              shape: BoxShape.circle,
+                            ),
+                            child: IconButton(
+                              tooltip: 'مشتری جدید',
+                              onPressed: _createCustomer,
+                              icon: Icon(
+                                Icons.person_add_alt_1_outlined,
                                 color: hasUnknownCall
-                                    ? const Color(0xFFFFB300)
-                                    : Colors.transparent,
-                                shape: BoxShape.circle,
-                              ),
-                              child: IconButton(
-                                tooltip: 'مشتری جدید',
-                                onPressed: _createCustomer,
-                                icon: Icon(
-                                  Icons.person_add_alt_1_outlined,
-                                  color: hasUnknownCall
-                                      ? const Color(0xFF4E2600)
-                                      : Colors.white,
-                                  size: 28,
-                                ),
+                                    ? const Color(0xFF4E2600)
+                                    : Colors.white,
+                                size: 28,
                               ),
                             ),
                           ),
-                        );
-                      },
-                      ),
+                        ),
+                      );
+                    }),
                     IconTheme(
                       data: const IconThemeData(color: Colors.white, size: 28),
                       child: _customerListActions().first,
@@ -866,8 +903,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         final largestDebtor = customers.isEmpty
             ? null
             : customers.reduce(
-                (first, second) =>
-                    first.summary.remain >= second.summary.remain
+                (first, second) => first.summary.remain >= second.summary.remain
                     ? first
                     : second,
               );
@@ -1071,12 +1107,12 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     return _customerDigits('${days < 0 ? 0 : days} روز');
   }
 
-  Future<void> _loadCustomerSettlementDates(
-    Iterable<Person> customers,
-  ) async {
+  Future<void> _loadCustomerSettlementDates(Iterable<Person> customers) async {
     final pending = customers
         .where((customer) => customer.uuid?.isNotEmpty == true)
-        .where((customer) => !_customerSettlementDates.containsKey(customer.uuid))
+        .where(
+          (customer) => !_customerSettlementDates.containsKey(customer.uuid),
+        )
         .toList();
     if (pending.isEmpty || !mounted) return;
 
@@ -1230,9 +1266,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                       SizedBox(
                         width: 82,
                         child: Text(
-                          _customerDigits(
-                            _number.format(amount ~/ 10000000),
-                          ),
+                          _customerDigits(_number.format(amount ~/ 10000000)),
                           textAlign: TextAlign.left,
                           style: const TextStyle(
                             color: Color(0xFF20304A),
@@ -1250,10 +1284,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     );
   }
 
-  int _customerFilterDetailAmount(
-    Person customer,
-    CustomerListFilter filter,
-  ) {
+  int _customerFilterDetailAmount(Person customer, CustomerListFilter filter) {
     switch (filter) {
       case CustomerListFilter.debtors:
       case CustomerListFilter.creditors:
@@ -1516,7 +1547,9 @@ class _CustomerListScreenState extends State<CustomerListScreen>
       decoration: BoxDecoration(
         color: const Color(0xFFFFF4E5),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFDDA56C).withValues(alpha: 0.55)),
+        border: Border.all(
+          color: const Color(0xFFDDA56C).withValues(alpha: 0.55),
+        ),
       ),
       child: Column(
         children: [
@@ -1644,23 +1677,23 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         }
         final now = DateTime.now();
         final todayStart = DateTime(now.year, now.month, now.day);
-        final days = (snapshot.data ?? const <DailySalesDay>[])
-            .where((day) => !day.date.isAfter(todayStart))
-            .toList()
-          ..sort((a, b) {
-            int distanceFromToday(DateTime date) {
-              final day = DateTime(date.year, date.month, date.day);
-              if (day == todayStart) return 0;
-              if (day.isBefore(todayStart)) {
-                return todayStart.difference(day).inDays;
-              }
-              return 100 + day.difference(todayStart).inDays;
-            }
+        final days =
+            (snapshot.data ?? const <DailySalesDay>[])
+                .where((day) => !day.date.isAfter(todayStart))
+                .toList()
+              ..sort((a, b) {
+                int distanceFromToday(DateTime date) {
+                  final day = DateTime(date.year, date.month, date.day);
+                  if (day == todayStart) return 0;
+                  if (day.isBefore(todayStart)) {
+                    return todayStart.difference(day).inDays;
+                  }
+                  return 100 + day.difference(todayStart).inDays;
+                }
 
-            return distanceFromToday(a.date).compareTo(
-              distanceFromToday(b.date),
-            );
-          });
+                return distanceFromToday(a.date)
+                    .compareTo(distanceFromToday(b.date));
+              });
         return Column(
           children: [
             const Divider(),
@@ -1677,13 +1710,10 @@ class _CustomerListScreenState extends State<CustomerListScreen>
             _customerSalesHeader(),
             for (final day in days) _weeklySalesDayTile(day, number),
             _weeklySalesResultCard(
-              totalSales: days.fold<int>(
-                  0,
-                  (total, day) => total + day.sales,
-              ),
+              totalSales: days.fold<int>(0, (total, day) => total + day.sales),
               totalProfit: days.fold<int>(
-                  0,
-                  (total, day) => total + day.profit,
+                0,
+                (total, day) => total + day.profit,
               ),
               number: number,
             ),
@@ -1756,71 +1786,69 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     final profitPrefix = customer.profit < 0 ? '−' : '';
     return Container(
       decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: Color(0xFFE2E7EF), width: 1),
-        ),
+        border: Border(bottom: BorderSide(color: Color(0xFFE2E7EF), width: 1)),
       ),
       child: Padding(
         padding: const EdgeInsets.only(right: 16, top: 7, bottom: 7),
         child: Row(
-        textDirection: ui.TextDirection.rtl,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 120),
-                child: SizedBox(
-                  height: 24,
-                  child: Text(
-                    customer.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+          textDirection: ui.TextDirection.rtl,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 120),
+                  child: SizedBox(
+                    height: 24,
+                    child: Text(
+                      customer.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          SizedBox(
-            width: 78,
-            height: 24,
-            child: Center(
-              child: Transform.translate(
-                offset: const Offset(0, 0),
+            SizedBox(
+              width: 78,
+              height: 24,
+              child: Center(
+                child: Transform.translate(
+                  offset: const Offset(0, 0),
+                  child: Text(
+                    sales,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xFF245DCE),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 78,
+              height: 24,
+              child: Align(
+                alignment: Alignment.centerLeft,
                 child: Text(
-                  sales,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Color(0xFF245DCE),
+                  '$profitPrefix$profit',
+                  textAlign: TextAlign.left,
+                  style: TextStyle(
+                    color: customer.profit < 0
+                        ? const Color(0xFFD52727)
+                        : const Color(0xFF16A64A),
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
             ),
-          ),
-          SizedBox(
-            width: 78,
-            height: 24,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '$profitPrefix$profit',
-                textAlign: TextAlign.left,
-                style: TextStyle(
-                  color: customer.profit < 0
-                      ? const Color(0xFFD52727)
-                      : const Color(0xFF16A64A),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ),
-        ],
+          ],
         ),
       ),
     );
@@ -1843,17 +1871,14 @@ class _CustomerListScreenState extends State<CustomerListScreen>
 
   Widget _weeklySalesDayTile(DailySalesDay day, NumberFormat number) {
     final sales = _scaledCustomerAmount(day.sales, number);
-    final profit = _scaledCustomerAmount(
-      day.profit,
-      number,
-      fractionDigits: 1,
-    );
+    final profit = _scaledCustomerAmount(day.profit, number, fractionDigits: 1);
     final profitPrefix = day.profit < 0 ? '−' : '';
     final profitColor = day.profit < 0
         ? const Color(0xFFD52727)
         : const Color(0xFF16A64A);
     final now = DateTime.now();
-    final isToday = day.date.year == now.year &&
+    final isToday =
+        day.date.year == now.year &&
         day.date.month == now.month &&
         day.date.day == now.day;
     final dayKey = day.date.millisecondsSinceEpoch;
@@ -1862,47 +1887,67 @@ class _CustomerListScreenState extends State<CustomerListScreen>
       margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       elevation: 0,
       color: isToday ? const Color(0xFFFFF3CD) : const Color(0xFFFFFBF4),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       child: InkWell(
         onTap: () => setState(() {
           _expandedWeeklyDayKey = isExpanded ? null : dayKey;
         }),
         borderRadius: BorderRadius.circular(4),
         child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Column(
-          children: [
-            Row(
-              textDirection: ui.TextDirection.rtl,
-              children: [
-                Expanded(
-                  child: Text(
-                    '${AppDate.weekdayName(day.date)} ${AppDate.shortDate(day.date)}${isToday ? ' (امروز)' : ''}',
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(fontWeight: FontWeight.w800),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Column(
+            children: [
+              Row(
+                textDirection: ui.TextDirection.rtl,
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${AppDate.weekdayName(day.date)} ${AppDate.shortDate(day.date)}${isToday ? ' (امروز)' : ''}',
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
                   ),
-                ),
-                SizedBox(width: 78, child: Text(sales, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF245DCE), fontSize: 13, fontWeight: FontWeight.w800))),
-                SizedBox(width: 78, child: Text('$profitPrefix$profit', textAlign: TextAlign.left, style: TextStyle(color: profitColor, fontSize: 13, fontWeight: FontWeight.w800))),
+                  SizedBox(
+                    width: 78,
+                    child: Text(
+                      sales,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFF245DCE),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 78,
+                    child: Text(
+                      '$profitPrefix$profit',
+                      textAlign: TextAlign.left,
+                      style: TextStyle(
+                        color: profitColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (isExpanded) ...[
+                const Divider(color: Color(0xFFE2E7EF), height: 1),
+                const SizedBox(height: 8),
+                if (day.customers.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Text('برای این روز خریدی ثبت نشده است'),
+                  )
+                else
+                  for (final customer in day.customers)
+                    _customerSalesTile(customer, number),
               ],
-            ),
-            if (isExpanded) ...[
-              const Divider(color: Color(0xFFE2E7EF), height: 1),
-              const SizedBox(height: 8),
-              if (day.customers.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Text('برای این روز خریدی ثبت نشده است'),
-                )
-              else
-                for (final customer in day.customers)
-                  _customerSalesTile(customer, number),
             ],
-          ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -2345,8 +2390,10 @@ class _CustomerArchPainter extends CustomPainter {
         end: Alignment.bottomRight,
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, background);
-    final brick = Paint()..color = const Color(0xFFD7A16E).withValues(alpha: .38);
-    final darkBrick = Paint()..color = const Color(0xFFA96337).withValues(alpha: .25);
+    final brick = Paint()
+      ..color = const Color(0xFFD7A16E).withValues(alpha: .38);
+    final darkBrick = Paint()
+      ..color = const Color(0xFFA96337).withValues(alpha: .25);
     final archWidth = size.width * .62;
     final base = size.height * .82;
     for (var i = 0; i < 4; i++) {
@@ -2378,7 +2425,10 @@ class _CustomerArchPainter extends CustomPainter {
     }
     final wash = Paint()
       ..shader = LinearGradient(
-        colors: [Colors.transparent, const Color(0xFFF8FBFF).withValues(alpha: .9)],
+        colors: [
+          Colors.transparent,
+          const Color(0xFFF8FBFF).withValues(alpha: .9),
+        ],
         begin: Alignment.centerLeft,
         end: Alignment.centerRight,
       ).createShader(Offset.zero & size);

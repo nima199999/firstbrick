@@ -42,8 +42,8 @@ class Message {
       phone: json['phone'],
       type: const MessageTypeConverter().mapToDart(json['type'])!,
       message: json['message'],
-      createdAt: DateTime.parse(json['created_at']),
-      updatedAt: DateTime.parse(json['updated_at']),
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
       syncStatus: SyncStatus.synced,
     );
   }

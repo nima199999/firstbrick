@@ -1085,6 +1085,11 @@ class SyncController extends GetxController {
         _summariesReconciledThisSession = true;
       }
 
+      // A broken download endpoint must not block uploading new local rows.
+      // Keep the failure visible after the upload pass so the next retry can
+      // still fetch the missing remote changes.
+      String? downloadFailure;
+
       // Even when there are no local pending records, the server may have
       // newer phone/person records. Always run the incremental fetch when a
       // previous fetch exists; otherwise automatic sync silently leaves new
@@ -1097,9 +1102,10 @@ class SyncController extends GetxController {
         syncingStatus.value = SyncProgressStatus.fetching;
         syncing.value = AppStrings.fetching;
         phoneSyncSummary.value = 'در حال دریافت اطلاعات از سرور...';
-        await SyncService.fetchAll(
-          lastFetched,
-          {
+        try {
+          await SyncService.fetchAll(
+            lastFetched,
+            {
             TableNames.addressTable: _personRepository.insertAddresss,
             TableNames.categoryTable: _wareRepository.insertCategories,
             TableNames.categoryColorTable: _wareRepository.insertCategoryColors,
@@ -1122,40 +1128,48 @@ class SyncController extends GetxController {
             TableNames.chequeTable: _payRepository.insertCheques,
             TableNames.bankTable: (list) =>
                 _appRepository.insertBank(list.cast<Bank>()),
-          },
-          checkpointStore: _appRepository,
-          onProgress: (processed, completedTables, totalTables) {
-            if (processed > 0 || completedTables > 0) {
-              _cancelInitialFetchFallback();
-            }
-            loadedRecordCount.value = processed;
-            phoneSyncSummary.value =
-                '$processed رکورد ثبت شد. $completedTables از $totalTables بخش کامل شد.';
-          },
-          onRateLimit: (seconds) {
-            phoneSyncSummary.value =
-                'سرور دریافت را محدود کرده است. ادامه تا $seconds ثانیهٔ دیگر.';
-          },
-        );
-        _cancelInitialFetchFallback();
-        final pendingLoadSnapshot = await _submitRepository
-            .pendingLoadWeightsByCustomer();
-        print(
-          '[SUBMIT_REPAIR] pending customer count=${pendingLoadSnapshot.length} '
-          'weights=$pendingLoadSnapshot '
-          'repairScheduled=$repairLegacySubmitState',
-        );
-        final localPhoneCountAfterFetch = await _phoneRepository.countPhones();
-        phoneSyncSummary.value = 'دریافت اطلاعات از سرور انجام شد.';
-        print(
-          '[PHONE_SYNC] fetchAll completed; localCount='
-          '$localPhoneCountAfterFetch',
-        );
-        if (phoneTableWasEmpty) {
-          // A global incremental fetch cannot recover old phone rows when the
-          // local phone table was cleared after the last successful fetch.
-          // Backfill this table independently so existing server rows return.
-          await restorePhones();
+            },
+            checkpointStore: _appRepository,
+            onProgress: (processed, completedTables, totalTables) {
+              if (processed > 0 || completedTables > 0) {
+                _cancelInitialFetchFallback();
+              }
+              loadedRecordCount.value = processed;
+              phoneSyncSummary.value =
+                  '$processed رکورد ثبت شد. $completedTables از $totalTables بخش کامل شد.';
+            },
+            onRateLimit: (seconds) {
+              phoneSyncSummary.value =
+                  'سرور دریافت را محدود کرده است. ادامه تا $seconds ثانیهٔ دیگر.';
+            },
+          );
+          _cancelInitialFetchFallback();
+          final pendingLoadSnapshot = await _submitRepository
+              .pendingLoadWeightsByCustomer();
+          print(
+            '[SUBMIT_REPAIR] pending customer count=${pendingLoadSnapshot.length} '
+            'weights=$pendingLoadSnapshot '
+            'repairScheduled=$repairLegacySubmitState',
+          );
+          final localPhoneCountAfterFetch = await _phoneRepository.countPhones();
+          phoneSyncSummary.value = 'دریافت اطلاعات از سرور انجام شد.';
+          print(
+            '[PHONE_SYNC] fetchAll completed; localCount='
+                '$localPhoneCountAfterFetch',
+          );
+          if (phoneTableWasEmpty) {
+            // A global incremental fetch cannot recover old phone rows when the
+            // local phone table was cleared after the last successful fetch.
+            // Backfill this table independently so existing server rows return.
+            await restorePhones();
+          }
+        } catch (error) {
+          downloadFailure = error.toString();
+          syncingStatus.value = SyncProgressStatus.sending;
+          syncing.value = AppStrings.syncing;
+          phoneSyncSummary.value =
+              'دریافت سرور ناموفق بود؛ ارسال اطلاعات ادامه دارد.';
+          debugPrint('[SYNC_FETCH] $downloadFailure; continuing with upload');
         }
       }
       if (repairLegacySubmitState) {
@@ -1233,6 +1247,15 @@ class SyncController extends GetxController {
       _cancelBackgroundRetry(reset: true);
       syncingPeople.clear();
       syncingIssues.clear();
+      if (downloadFailure != null) {
+        syncingIssues.assignAll([
+          SyncIssue(
+            title: 'ارسال به سرور',
+            detail: 'دریافت اطلاعات ناموفق بود؛ ارسال اطلاعات انجام شد. '
+                'تلاش بعدی دوباره دریافت را امتحان می‌کند.',
+          ),
+        ]);
+      }
       syncingDetail.value = '';
       afterSynced?.call();
     } catch (error) {

@@ -600,7 +600,7 @@ class SmsMessageGenerator {
     // cached under the same invoice URL.
     final cacheVersion = DateTime.now().millisecondsSinceEpoch;
     result +=
-        '${AppConstants.imageUrl}/Invoice/${invoice.uuid}.jpg?v=$cacheVersion';
+        '${AppConstants.imageUrl}/Invoice/${invoice.uuid}.png?v=$cacheVersion';
 
     return result;
   }
@@ -616,7 +616,7 @@ class SmsMessageGenerator {
     if (includeLink) {
       final cacheVersion = DateTime.now().millisecondsSinceEpoch;
       result +=
-          '\n${AppStrings.seeInvoiceLink}\n${AppConstants.imageUrl}/Invoice/${invoice.uuid}.jpg?v=$cacheVersion';
+          '\n${AppStrings.seeInvoiceLink}\n${AppConstants.imageUrl}/Invoice/${invoice.uuid}.png?v=$cacheVersion';
     }
     return result;
   }

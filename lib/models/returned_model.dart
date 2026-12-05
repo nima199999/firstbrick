@@ -76,8 +76,8 @@ class Returned {
       date: DateTime.parse(json['date']),
       remain: double.tryParse(json['remain'].toString()) ?? 0.0,
       isTemp: json['is_temp'] == 1,
-      createdAt: json['created_at'] != null ? DateTime.parse(json['created_at']) : null,
-      updatedAt: json['updated_at'] != null ? DateTime.parse(json['updated_at']) : null,
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
       syncStatus: SyncStatus.synced,
     );
   }

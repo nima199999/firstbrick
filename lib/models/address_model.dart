@@ -42,8 +42,8 @@ class Address {
       personUuid: json['person_uuid'],
       address: json['address'],
       tag: json['tag'],
-      createdAt: DateTime.parse(json['created_at']),
-      updatedAt: DateTime.parse(json['updated_at']),
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
         syncStatus: SyncStatus.synced
     );
   }

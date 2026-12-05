@@ -2,7 +2,8 @@ class AppConstants {
   //static const String baseUrl = "https://185.3.215.229/tt/api";
   //static const String imageUrl = "https://185.3.215.229/tt/image";
   static const String baseUrl = "https://stone365.ir/khesht/api";
-  static const String imageUrl = "https://stone365.ir/khesht/image";
+  // Public files are served directly by the hosting document root.
+  static const String imageUrl = "https://stone365.ir/khesht/api/image";
   //static const String baseUrl = "http://127.0.0.1:8000/api";
 }
 

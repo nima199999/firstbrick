@@ -38,8 +38,8 @@ class CategoryColor {
       uuid: json['uuid'],
       categoryUuid: json['category_uuid'],
       colorUuid: json['color_uuid'],
-      createdAt: json['created_at'] != null ? DateTime.parse(json['created_at']) : null,
-      updatedAt: json['updated_at'] != null ? DateTime.parse(json['updated_at']) : null,
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
+      updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
         syncStatus: SyncStatus.synced
     );
   }

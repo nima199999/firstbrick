@@ -99,10 +99,10 @@ class Ware {
       isService: json['is_service'] == 1,
       isActive: json['is_active'] == 1,
       createdAt: json['created_at'] != null
-          ? DateTime.parse(json['created_at'])
+          ? DateTime.tryParse(json['created_at'].toString())
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.parse(json['updated_at'])
+          ? DateTime.tryParse(json['updated_at'].toString())
           : null,
       syncStatus: SyncStatus.synced,
     );

@@ -116,10 +116,10 @@ class Person {
       hourlySalary: json['hourly_salary'],
       smsAllow: json['sms_allow'] == null ? true : json['sms_allow'] == 1,
       createdAt: json['created_at'] != null
-          ? DateTime.parse(json['created_at'])
+          ? DateTime.tryParse(json['created_at'].toString())
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.parse(json['updated_at'])
+          ? DateTime.tryParse(json['updated_at'].toString())
           : null,
       syncStatus: SyncStatus.synced,
     );

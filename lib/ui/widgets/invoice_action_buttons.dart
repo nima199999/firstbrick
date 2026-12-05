@@ -240,39 +240,11 @@ class _InvoiceActionButtonsState extends State<InvoiceActionButtons> {
                               if (dialogContext.mounted) {
                                 setState(() => busy = false);
                               }
-                              final sendWithoutInternet =
-                                  await showDialog<bool>(
-                                    context: dialogContext,
-                                    builder: (confirmContext) => AlertDialog(
-                                      title: const Text('پاسخ سرور دریافت نشد'),
-                                      content: const Text(
-                                        'هنوز پاسخی از سرور دریافت نشده است. صبر می‌کنید یا بدون پاسخ سرور پیامک را ارسال کنم؟',
-                                      ),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () => Navigator.pop(
-                                            confirmContext,
-                                            false,
-                                          ),
-                                          child: const Text('صبر می‌کنم'),
-                                        ),
-                                        ElevatedButton(
-                                          onPressed: () => Navigator.pop(
-                                            confirmContext,
-                                            true,
-                                          ),
-                                          child: const Text('ارسال پیامک'),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                              if (sendWithoutInternet != true) return;
-                              if (dialogContext.mounted) {
-                                setState(() {
-                                  busy = true;
-                                  progress = 'در حال ارسال پیامک…';
-                                });
-                              }
+                              Get.snackbar(
+                                'لینک فاکتور آماده نشد',
+                                'تصویر فاکتور روی سرور بارگذاری نشد؛ پیامک ارسال نشد.',
+                              );
+                              return;
                             } else if (dialogContext.mounted) {
                               setState(() => progress = 'در حال ارسال پیامک…');
                             }
