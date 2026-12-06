@@ -113,7 +113,10 @@ class SyncService {
         Dio(
           BaseOptions(
             connectTimeout: const Duration(seconds: 20),
-            receiveTimeout: const Duration(seconds: 60),
+            // A large table can legitimately take longer than one minute to
+            // arrive on a slow connection. The cursor keeps the download
+            // resumable, so allow the current page enough time to finish.
+            receiveTimeout: const Duration(minutes: 5),
             headers: const {'Accept': 'application/json'},
           ),
         );
@@ -272,26 +275,26 @@ class SyncService {
             );
           }
         }
+        // A rate-limited page must not be abandoned after the generic retry
+        // limit. Wait for the server's requested interval and retry the same
+        // cursor until that page is received successfully.
+        if (status == 429) {
+          final retryAfter = int.tryParse(
+            response?.headers.value('retry-after') ?? '',
+          );
+          final seconds = (retryAfter ?? 60).clamp(1, 3600);
+          onRateLimit?.call(seconds);
+          await Future<void>.delayed(Duration(seconds: seconds));
+          continue;
+        }
         if (attempt >= 3 ||
-            (status != null &&
-                status >= 400 &&
-                status < 500 &&
-                status != 429)) {
+            (status != null && status >= 400 && status < 500)) {
           throw SyncDownloadException(
             'دریافت بخش $table از سرور انجام نشد.',
             error,
           );
         }
-        if (status == 429) {
-          final retryAfter = int.tryParse(
-            response?.headers.value('retry-after') ?? '',
-          );
-          final seconds = (retryAfter ?? 60).clamp(1, 60);
-          onRateLimit?.call(seconds);
-          await Future<void>.delayed(Duration(seconds: seconds));
-        } else {
-          await Future<void>.delayed(Duration(seconds: attempt));
-        }
+        await Future<void>.delayed(Duration(seconds: attempt));
       }
     }
   }

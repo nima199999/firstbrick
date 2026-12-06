@@ -477,9 +477,17 @@ class SyncController extends GetxController {
   Future<void> _refreshPendingCounts() async {
     final counts = await _appRepository.pendingRecordCounts();
     if (isClosed) return;
-    for (final entry in counts.entries) {
-      _updatePendingCount(entry.key, entry.value, triggerSync: false);
-    }
+    // Rebuild the snapshot from SQLite instead of merging into the previous
+    // watcher state. Some table streams also report deleted rows, and a late
+    // stream emission could otherwise leave already-synced records visible in
+    // the global pending count.
+    pendingCounts.assignAll(
+      counts.entries
+          .where((entry) => entry.value > 0)
+          .map((entry) => PendingCount(name: entry.key, total: entry.value)),
+    );
+    pendingCounts.refresh();
+    update([AppGetxId.syncPendingCount]);
   }
 
   _updatePendingCount(String table, int count, {bool triggerSync = true}) {
@@ -1241,6 +1249,7 @@ class SyncController extends GetxController {
         );
       }
       await syncAllTables();
+      await refreshPendingCounts();
       if (repairLegacySubmitState) {
         await _markLegacySubmitRepairApplied();
       }

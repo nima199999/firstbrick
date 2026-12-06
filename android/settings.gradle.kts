@@ -8,7 +8,9 @@ pluginManagement {
             flutterSdkPath
         }
 
-    includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
+    // Keep Flutter's Gradle plugin build inside the project so builds do not
+    // need write access to the Flutter SDK installation.
+    includeBuild("flutter_tools_gradle")
 
     repositories {
         maven(url = "https://maven.aliyun.com/repository/google")

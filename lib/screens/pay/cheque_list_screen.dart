@@ -82,6 +82,7 @@ class _ChequeListScreenState extends State<ChequeListScreen>
         final now = DateTime.now();
         final today = DateTime(now.year, now.month, now.day);
         bool isPreviousCheque(Cheque cheque) {
+          if (AppDate.tryJalali(cheque.dueDate) == null) return false;
           final dueDate = DateTime(
             cheque.dueDate.year,
             cheque.dueDate.month,
@@ -204,14 +205,17 @@ class _ChequeListScreenState extends State<ChequeListScreen>
   List<_ChequeMonthGroup> _groupChequesByMonth(List<Cheque> cheques) {
     final grouped = <String, _ChequeMonthGroup>{};
     for (final cheque in cheques) {
-      final jalaliDate = Jalali.fromDateTime(cheque.dueDate);
-      final key = '${jalaliDate.year}-${jalaliDate.month}';
+      final jalaliDate = AppDate.tryJalali(cheque.dueDate);
+      final key = jalaliDate == null
+          ? 'unknown-date'
+          : '${jalaliDate.year}-${jalaliDate.month}';
       grouped.putIfAbsent(
         key,
         () => _ChequeMonthGroup(
           key: key,
-          year: jalaliDate.year,
-          month: jalaliDate.month,
+          year: jalaliDate?.year ?? 9999,
+          month: jalaliDate?.month ?? 1,
+          hasValidDate: jalaliDate != null,
         ),
       );
       grouped[key]!.cheques.add(cheque);
@@ -368,7 +372,9 @@ class _ChequeListScreenState extends State<ChequeListScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${AppStrings.months[group.month - 1]} ${group.year}',
+                      group.hasValidDate
+                          ? '${AppStrings.months[group.month - 1]} ${group.year}'
+                          : 'تاریخ سررسید نامشخص',
                       style: AppTheme.titleMedium(context).copyWith(
                         fontWeight: FontWeight.w900,
                       ),
@@ -512,11 +518,13 @@ class _ChequeMonthGroup {
   final String key;
   final int year;
   final int month;
+  final bool hasValidDate;
   final List<Cheque> cheques = [];
 
   _ChequeMonthGroup({
     required this.key,
     required this.year,
     required this.month,
+    required this.hasValidDate,
   });
 }

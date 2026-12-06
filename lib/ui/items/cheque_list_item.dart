@@ -61,6 +61,8 @@ class _CustomerListItemState extends State<ChequeListItem> {
         ? payPerson
         : widget.cheque.owner.trim();
     final registrationDate = pay?.date ?? widget.cheque.createdAt;
+    final hasValidDueDate = AppDate.tryJalali(widget.cheque.dueDate) != null;
+    final validRegistrationDate = AppDate.tryJalali(registrationDate) != null;
 
     return GestureDetector(
       onLongPress: () {},
@@ -101,7 +103,9 @@ class _CustomerListItemState extends State<ChequeListItem> {
                               child: const Icon(Icons.close),
                             ),
                           Text(
-                            '${AppDate.weekdayName(widget.cheque.dueDate)} ${AppDate.shortDate(widget.cheque.dueDate)}',
+                            hasValidDueDate
+                                ? '${AppDate.weekdayName(widget.cheque.dueDate)} ${AppDate.shortDate(widget.cheque.dueDate)}'
+                                : 'تاریخ سررسید نامشخص',
                             style: AppTheme.titleSmall(context).copyWith(
                               color: AppColors.navyText,
                               fontWeight: FontWeight.w900,
@@ -142,7 +146,7 @@ class _CustomerListItemState extends State<ChequeListItem> {
                       'مربوط به: $relatedPerson',
                       style: AppTheme.bodySmall(context),
                     ),
-                  if (registrationDate != null)
+                  if (registrationDate != null && validRegistrationDate)
                     Text(
                       'تاریخ ثبت: ${AppDate.shortDate(registrationDate)}',
                       style: AppTheme.bodySmall(context),

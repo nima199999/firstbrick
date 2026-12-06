@@ -7,6 +7,15 @@ import 'package:shamsi_date/shamsi_date.dart';
 class AppDate {
   static String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
+  static Jalali? tryJalali(DateTime? date) {
+    if (date == null) return null;
+    try {
+      return Jalali.fromDateTime(date);
+    } on DateException {
+      return null;
+    }
+  }
+
   static String shortDate(DateTime? date) {
     if (date == null) {
       return '';
