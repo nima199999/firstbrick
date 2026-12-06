@@ -42,7 +42,7 @@ class Category {
   factory Category.fromJson(Map<String, dynamic> json) {
       var result= Category(
             uuid: json['uuid'],
-            factoryUuid: json['factory_uuid'],
+            factoryUuid: json['factory_uuid']?.toString() ?? "",
             name: json['name'],
             isActive: json['is_active']==1,
             createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),

@@ -100,17 +100,6 @@ class MainScreen extends StatelessWidget {
                   ),
                   child: _bodyScreen(),
                 ),
-                Obx(
-                  () => controller.syncBox.value
-                      ? Positioned.fill(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: controller.hideSyncBox,
-                            child: const SizedBox.expand(),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
                 Align(
                   alignment: Alignment.topLeft,
                   child: controller.syncBox.value

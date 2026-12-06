@@ -7,6 +7,35 @@ class SupplyIntegrity {
   final AppDatabase db;
   SupplyIntegrity(this.db);
 
+  static const _supplyTriggers = [
+    'supply_guard_insert',
+    'supply_capacity_insert',
+    'supply_guard_update',
+    'supply_capacity_update',
+    'supply_sent_immutable',
+    'supply_sent_no_delete',
+    'supply_invoice_guard',
+    'supply_line_no_delete',
+    'supply_parent_guard',
+    'supply_dispatch_insert',
+    'supply_dispatch_update',
+    'supply_direct_dispatch',
+  ];
+
+  /// Server restore can contain legacy rows whose references no longer match
+  /// the local integrity rules. Import those rows without applying local edit
+  /// guards, then restore the guards before normal user writes resume.
+  Future<T> runServerImport<T>(Future<T> Function() action) async {
+    for (final name in _supplyTriggers) {
+      await db.customStatement('DROP TRIGGER IF EXISTS $name');
+    }
+    try {
+      return await action();
+    } finally {
+      await install();
+    }
+  }
+
   Future<void> install() async {
     await db.customStatement(
       '''CREATE VIEW IF NOT EXISTS active_invoice_supply AS
@@ -190,20 +219,7 @@ class SupplyIntegrity {
   /// Recreate triggers after a schema upgrade. `CREATE TRIGGER IF NOT EXISTS`
   /// cannot replace an older trigger definition.
   Future<void> reinstall() async {
-    for (final name in [
-      'supply_guard_insert',
-      'supply_capacity_insert',
-      'supply_guard_update',
-      'supply_capacity_update',
-      'supply_sent_immutable',
-      'supply_sent_no_delete',
-      'supply_invoice_guard',
-      'supply_line_no_delete',
-      'supply_parent_guard',
-      'supply_dispatch_insert',
-      'supply_dispatch_update',
-      'supply_direct_dispatch',
-    ]) {
+    for (final name in _supplyTriggers) {
       await db.customStatement('DROP TRIGGER IF EXISTS $name');
     }
     await install();

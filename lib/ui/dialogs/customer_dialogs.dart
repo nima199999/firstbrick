@@ -25,18 +25,33 @@ class CustomerDialogs {
     Person person,
   ) async {
     final primary = person.phone?.trim() ?? '';
-    if (primary.isNotEmpty) return primary;
-
     final phones = <Phone>[];
     final seen = <String>{};
-    for (final phone in person.phones) {
-      if (phone.syncStatus == SyncStatus.deleted) continue;
-      final number = phone.phone?.trim() ?? '';
-      if (number.isEmpty || !seen.add(number)) continue;
-      phones.add(phone);
+    final candidates = <String>[];
+    if (primary.isNotEmpty) candidates.add(primary);
+    candidates.addAll(
+      person.phones
+          .where((phone) => phone.syncStatus != SyncStatus.deleted)
+          .map((phone) => phone.phone?.trim() ?? '')
+          .where((number) => number.isNotEmpty),
+    );
+
+    // The primary field can contain a landline or an older formatted value
+    // while a valid mobile is stored in the secondary-phone table. Do not
+    // stop at the first non-empty value; choose only SMS-capable numbers.
+    for (final number in candidates) {
+      if (SmsHelper.mobileRecipient([number]).isEmpty || !seen.add(number)) {
+        continue;
+      }
+      if (number == primary) return number;
+      final match = person.phones.firstWhere(
+        (phone) => phone.phone?.trim() == number,
+        orElse: () => Phone(phone: number),
+      );
+      phones.add(match);
     }
     if (phones.isEmpty) {
-      Get.snackbar('ارسال پیامک', 'شماره تماس مشتری ثبت نشده است.');
+      Get.snackbar('ارسال پیامک', 'شماره موبایل معتبر مشتری ثبت نشده است.');
       return null;
     }
     if (!context.mounted) return null;

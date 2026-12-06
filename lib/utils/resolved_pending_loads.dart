@@ -1,12 +1,8 @@
-// Legacy draft superseded by the delivered load on invoice 3735. Keep the
-// historical row, but do not offer driver assignment for this resolved draft.
-const resolvedPendingLoadUuids = {
-  'd8fb97ff-a7c6-4d55-9b89-6750ead5d25f',
-};
+// Do not hide historical loads by UUID. Whether a load is still pending must
+// be derived from the local invoice/submission data so the customer report
+// and supplier account always use the same synchronized source.
+const resolvedPendingLoadUuids = <String>{};
 
-// These legacy balances were explicitly reconciled by the user in reports.
-// Actual new pending loads still take precedence in the customer card.
-const customersWithResolvedLegacyLoads = {
-  '10fc22cf-cd25-11f1-9200-000c29914d50', // حاجی حسینی
-  '10fc1d46-cd25-11f1-9200-000c29914d50', // بهاروند
-};
+// The customer card must not suppress undelivered loads by person. A resolved
+// load is excluded only when the actual submission data proves it resolved.
+const customersWithResolvedLegacyLoads = <String>{};

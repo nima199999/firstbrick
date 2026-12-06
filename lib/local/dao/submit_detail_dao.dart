@@ -206,6 +206,60 @@ class SubmitDetailDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
+  /// Restore server history without applying local supply-edit validation.
+  /// Existing dispatched rows are retained, while other rows are upserted.
+  Future<int> insertFetchedSubmitDetails(
+    List<SubmitDetailCompanion> submitDetailList,
+  ) async {
+    var skippedImmutable = 0;
+    await SupplyIntegrity(db).runServerImport(() async {
+      await db.transaction(() async {
+        for (final item in submitDetailList) {
+          final uuid = item.uuid.value;
+          final immutable = await customSelect(
+            '''SELECT 1 FROM submit_detail d
+               LEFT JOIN submit s ON s.uuid=d.submit_uuid
+               WHERE d.uuid=? AND (
+                 EXISTS(SELECT 1 FROM supply_dispatch_event e WHERE e.detail_uuid=d.uuid)
+                 OR (s.is_temp=0 AND s.invoice_uuid IS NOT NULL
+                   AND s.sync_status NOT IN ('deleted','deleted_synced'))
+               ) LIMIT 1''',
+            variables: [Variable<String>(uuid)],
+          ).getSingleOrNull();
+          if (immutable != null) {
+            // Preserve the immutable local load fields, but do not preserve a
+            // missing supplier link when the server has the source identity.
+            // Without this small backfill, an undelivered load can remain
+            // invisible in the matching supplier account forever.
+            final existing = await customSelect(
+              'SELECT supplier_uuid FROM submit_detail WHERE uuid=?',
+              variables: [Variable<String>(uuid)],
+            ).getSingleOrNull();
+            final existingSupplierUuid = existing?.read<String?>('supplier_uuid');
+            final incomingSupplierUuid = item.supplierUuid.value;
+            if ((existingSupplierUuid == null ||
+                    existingSupplierUuid.trim().isEmpty) &&
+                incomingSupplierUuid != null &&
+                incomingSupplierUuid.trim().isNotEmpty) {
+              await (update(submitDetail)
+                    ..where((row) => row.uuid.equals(uuid)))
+                  .write(
+                    SubmitDetailCompanion(
+                      supplierUuid: Value(incomingSupplierUuid),
+                      updatedAt: item.updatedAt,
+                    ),
+                  );
+            }
+            skippedImmutable++;
+            continue;
+          }
+          await into(submitDetail).insertOnConflictUpdate(item);
+        }
+      });
+    });
+    return skippedImmutable;
+  }
+
   // آپدیت لیستی از رکوردهای جدید
   Future<void> updateSubmitDetails(
     List<SubmitDetailCompanion> submitDetailList,

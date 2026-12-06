@@ -1364,7 +1364,7 @@ class _SupplierScreenState extends State<SupplierScreen>
       supplier.phone,
     ]);
     final smsRemain = _supplierController.unifiedRemainForSupplier(supplier);
-    final initialMessage = SmsMessageGenerator.statementLink(
+    final initialMessage = SmsMessageGenerator.supplierStatementLink(
       supplier,
       extension: 'pdf',
       fromDate: fromDate?.toDateTime(),
@@ -1404,7 +1404,7 @@ class _SupplierScreenState extends State<SupplierScreen>
 
     Future<String> prepareMessage() async {
       final range = await prepareAutomaticRange();
-      return SmsMessageGenerator.statementLink(
+      return SmsMessageGenerator.supplierStatementLink(
         supplier,
         extension: 'pdf',
         fromDate: range.fromDate?.toDateTime(),

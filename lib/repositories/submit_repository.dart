@@ -287,7 +287,16 @@ class SubmitRepository {
     final merged = remote
         .map((record) => pendingByUuid[record.uuid] ?? record)
         .toList();
-    await insertSubmitDetails(merged);
+    final companions = merged
+        .map(SubmitDetail.toCompanion)
+        .toList(growable: false);
+    final skipped = await _submitDetailDao.insertFetchedSubmitDetails(
+      companions,
+    );
+    if (skipped > 0) {
+      print('[SYNC_FETCH] preserved $skipped locally dispatched submit_detail rows');
+    }
+    // Return the full remote page so an all-legacy page is still checkpointed.
     return merged;
   }
 

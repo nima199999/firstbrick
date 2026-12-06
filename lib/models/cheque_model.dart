@@ -57,9 +57,16 @@ class Cheque {
   }):date=date??DateTime.now(),status=status??Cheque.wait;
 
   factory Cheque.fromJson(Map<String, dynamic> json) {
+    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
+    final parsedCreatedAt = DateTime.tryParse(
+      json['created_at']?.toString() ?? '',
+    );
+    final parsedUpdatedAt = DateTime.tryParse(
+      json['updated_at']?.toString() ?? '',
+    );
     return Cheque(
       uuid: json['uuid'],
-      date: DateTime.parse(json['date']),
+      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
       code: json['code'],
       bank: json['bank'],
       bankCode: int.tryParse(json['bank_code'].toString()) ?? 0,
@@ -72,12 +79,8 @@ class Cheque {
       sayad: json['sayad'],
       sentBank: (int.tryParse(json['sent_bank'].toString()) ?? 0)==1,
       isRegistered: (int.tryParse(json['is_registered'].toString()) ?? 0)==1,
-      createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'])
-          : null,
-      updatedAt: json['updated_at'] != null
-          ? DateTime.tryParse(json['updated_at'])
-          : null,
+      createdAt: parsedCreatedAt,
+      updatedAt: parsedUpdatedAt,
       syncStatus: SyncStatus.synced,
     );
   }

@@ -640,12 +640,13 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                       ),
                     ),
                     Obx(() {
+                      final pendingCount = _syncController.allPendingCount();
                       final isSending =
                           _syncController.syncingStatus.value ==
-                          SyncProgressStatus.sending;
+                              SyncProgressStatus.sending &&
+                          pendingCount > 0;
                       if (!isSending) return const SizedBox.shrink();
 
-                      final currentTable = _syncController.syncing.value;
                       return Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -661,9 +662,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 145),
                             child: Text(
-                              currentTable.isEmpty
-                                  ? 'در حال ارسال به سرور'
-                                  : currentTable,
+                              '$pendingCount مورد ارسال به سرور',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(

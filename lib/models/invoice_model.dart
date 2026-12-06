@@ -72,15 +72,26 @@ class Invoice {
   }) : date = date ?? DateTime.now();
 
   factory Invoice.fromJson(Map<String, dynamic> json) {
+    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
+    final parsedCreatedAt = DateTime.tryParse(
+      json['created_at']?.toString() ?? '',
+    );
+    final parsedUpdatedAt = DateTime.tryParse(
+      json['updated_at']?.toString() ?? '',
+    );
+    final rawDescription = json['desc']?.toString();
+    final safeDescription = rawDescription == null || rawDescription.length <= 225
+        ? rawDescription
+        : rawDescription.substring(0, 225);
     return Invoice(
       id: json['id'],
       uuid: json['uuid'],
-      date: DateTime.parse(json['date']),
+      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
       customerUuid: json['customer_uuid'],
       marketerUuid: json['marketer_uuid'],
       addressUuid: json['address_uuid'],
       orderBy: json['order_by'],
-      desc: json['desc'],
+      desc: safeDescription,
       total: json['total'].toDouble(),
       discount: json['discount'].toDouble(),
       remain: json['remain'].toDouble(),
@@ -93,12 +104,8 @@ class Invoice {
       smsSent: json['sms_sent'] == 1,
       createdBy: json['created_by'],
       updatedBy: json['updated_by'],
-      createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'].toString())
-          : null,
-      updatedAt: json['updated_at'] != null
-          ? DateTime.tryParse(json['updated_at'].toString())
-          : null,
+      createdAt: parsedCreatedAt,
+      updatedAt: parsedUpdatedAt,
       syncStatus: SyncStatus.synced,
     );
   }

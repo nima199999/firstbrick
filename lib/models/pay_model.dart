@@ -48,9 +48,14 @@ class Pay {
   factory Pay.fromJson(Map<String, dynamic> json) {
     final payMethod = json['pay_method']?.toString() ?? Pay.pos;
     final serverType = json['type']?.toString() ?? Pay.receive;
+    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
+    final parsedCreatedAt =
+        DateTime.tryParse(json['created_at']?.toString() ?? '');
+    final parsedUpdatedAt =
+        DateTime.tryParse(json['updated_at']?.toString() ?? '');
     return Pay(
       uuid: json['uuid'],
-      date: DateTime.parse(json['date']),
+      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
       personUuid: json['person_uuid'],
       payMethod: payMethod,
       amount: int.tryParse(json['amount'].toString()) ?? 0,
@@ -61,12 +66,8 @@ class Pay {
           ? Pay.discount
           : serverType,
       chequeUuid: json['cheque_uuid'],
-      createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'])
-          : null,
-      updatedAt: json['updated_at'] != null
-          ? DateTime.tryParse(json['updated_at'])
-          : null,
+      createdAt: parsedCreatedAt,
+      updatedAt: parsedUpdatedAt,
       syncStatus: SyncStatus.synced,
     );
   }

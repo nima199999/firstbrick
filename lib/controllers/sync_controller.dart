@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:khesht/utils/coalescing_work_queue.dart';
 
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -165,7 +166,8 @@ class SyncController extends GetxController {
       TableNames.wareTable: _wareRepository.insertWares,
       TableNames.wareHouseTable: _submitRepository.insertWareHouses,
       TableNames.invoiceTable: _invoiceRepository.insertInvoices,
-      TableNames.invoiceDetailTable: _invoiceRepository.insertFetchedInvoiceDetails,
+      TableNames.invoiceDetailTable:
+          _invoiceRepository.insertFetchedInvoiceDetails,
       TableNames.submitTable: _submitRepository.insertFetchedSubmits,
       TableNames.submitDetailTable:
           _submitRepository.insertFetchedSubmitDetails,
@@ -392,9 +394,14 @@ class SyncController extends GetxController {
   }
 
   void _watch<T>(Stream<T> stream, void Function(T) onData) {
-    _changeSubscriptions.add(stream.listen(onData, onError: (Object error, StackTrace stack) {
-      debugPrint('Pending changes listener failed: $error');
-    }));
+    _changeSubscriptions.add(
+      stream.listen(
+        onData,
+        onError: (Object error, StackTrace stack) {
+          debugPrint('Pending changes listener failed: $error');
+        },
+      ),
+    );
   }
 
   void _startWatchingForChanges() {
@@ -1106,28 +1113,29 @@ class SyncController extends GetxController {
           await SyncService.fetchAll(
             lastFetched,
             {
-            TableNames.addressTable: _personRepository.insertAddresss,
-            TableNames.categoryTable: _wareRepository.insertCategories,
-            TableNames.categoryColorTable: _wareRepository.insertCategoryColors,
-            TableNames.colorTable: _wareRepository.insertColors,
-            TableNames.factoryTable: _wareRepository.insertFactories,
-            TableNames.invoiceTable: _invoiceRepository.insertInvoices,
-            TableNames.invoiceDetailTable:
-                _invoiceRepository.insertFetchedInvoiceDetails,
-            TableNames.submitTable: _submitRepository.insertFetchedSubmits,
-            TableNames.submitDetailTable:
-                _submitRepository.insertFetchedSubmitDetails,
-            TableNames.returnedTable: _submitRepository.insertReturneds,
-            TableNames.messageTable: _submitRepository.insertMessages,
-            TableNames.wareHouseTable: _submitRepository.insertWareHouses,
-            TableNames.personTable: _personRepository.insertPersons,
-            TableNames.personRoleTable: _personRepository.insertPersonRoles,
-            TableNames.phoneTable: _phoneRepository.insertPhones,
-            TableNames.wareTable: _wareRepository.insertWares,
-            TableNames.payTable: _payRepository.insertPays,
-            TableNames.chequeTable: _payRepository.insertCheques,
-            TableNames.bankTable: (list) =>
-                _appRepository.insertBank(list.cast<Bank>()),
+              TableNames.addressTable: _personRepository.insertAddresss,
+              TableNames.categoryTable: _wareRepository.insertCategories,
+              TableNames.categoryColorTable:
+                  _wareRepository.insertCategoryColors,
+              TableNames.colorTable: _wareRepository.insertColors,
+              TableNames.factoryTable: _wareRepository.insertFactories,
+              TableNames.invoiceTable: _invoiceRepository.insertInvoices,
+              TableNames.invoiceDetailTable:
+                  _invoiceRepository.insertFetchedInvoiceDetails,
+              TableNames.submitTable: _submitRepository.insertFetchedSubmits,
+              TableNames.submitDetailTable:
+                  _submitRepository.insertFetchedSubmitDetails,
+              TableNames.returnedTable: _submitRepository.insertReturneds,
+              TableNames.messageTable: _submitRepository.insertMessages,
+              TableNames.wareHouseTable: _submitRepository.insertWareHouses,
+              TableNames.personTable: _personRepository.insertPersons,
+              TableNames.personRoleTable: _personRepository.insertPersonRoles,
+              TableNames.phoneTable: _phoneRepository.insertPhones,
+              TableNames.wareTable: _wareRepository.insertWares,
+              TableNames.payTable: _payRepository.insertPays,
+              TableNames.chequeTable: _payRepository.insertCheques,
+              TableNames.bankTable: (list) =>
+                  _appRepository.insertBank(list.cast<Bank>()),
             },
             checkpointStore: _appRepository,
             onProgress: (processed, completedTables, totalTables) {
@@ -1135,8 +1143,9 @@ class SyncController extends GetxController {
                 _cancelInitialFetchFallback();
               }
               loadedRecordCount.value = processed;
-              phoneSyncSummary.value =
-                  '$processed رکورد ثبت شد. $completedTables از $totalTables بخش کامل شد.';
+              phoneSyncSummary.value = processed > 0
+                  ? '$processed رکورد جدید از سرور دریافت شد.'
+                  : 'در حال بررسی اطلاعات جدید از سرور...';
             },
             onRateLimit: (seconds) {
               phoneSyncSummary.value =
@@ -1151,11 +1160,12 @@ class SyncController extends GetxController {
             'weights=$pendingLoadSnapshot '
             'repairScheduled=$repairLegacySubmitState',
           );
-          final localPhoneCountAfterFetch = await _phoneRepository.countPhones();
+          final localPhoneCountAfterFetch = await _phoneRepository
+              .countPhones();
           phoneSyncSummary.value = 'دریافت اطلاعات از سرور انجام شد.';
           print(
             '[PHONE_SYNC] fetchAll completed; localCount='
-                '$localPhoneCountAfterFetch',
+            '$localPhoneCountAfterFetch',
           );
           if (phoneTableWasEmpty) {
             // A global incremental fetch cannot recover old phone rows when the
@@ -1164,7 +1174,9 @@ class SyncController extends GetxController {
             await restorePhones();
           }
         } catch (error) {
-          downloadFailure = error.toString();
+          downloadFailure = error is SyncDownloadException
+              ? '${error.message} علت: ${error.cause}'
+              : error.toString();
           syncingStatus.value = SyncProgressStatus.sending;
           syncing.value = AppStrings.syncing;
           phoneSyncSummary.value =
@@ -1251,7 +1263,8 @@ class SyncController extends GetxController {
         syncingIssues.assignAll([
           SyncIssue(
             title: 'ارسال به سرور',
-            detail: 'دریافت اطلاعات ناموفق بود؛ ارسال اطلاعات انجام شد. '
+            detail:
+                'دریافت اطلاعات ناموفق بود؛ ارسال اطلاعات انجام شد. '
                 'تلاش بعدی دوباره دریافت را امتحان می‌کند.',
           ),
         ]);
@@ -1265,7 +1278,9 @@ class SyncController extends GetxController {
         syncingIssues.assignAll([
           SyncIssue(title: 'دریافت از سرور', detail: error.message),
         ]);
-        debugPrint('[SYNC_FETCH] ${error.message} (${error.cause.runtimeType})');
+        debugPrint(
+          '[SYNC_FETCH] ${error.message} (${error.cause.runtimeType})',
+        );
       } else if (error is SyncTableException) {
         var pendingRecords = error.pendingRecords;
         if (pendingRecords.isEmpty &&
@@ -1352,16 +1367,19 @@ class SyncController extends GetxController {
 
   Future<void> updatePeopleSummary(List<String?> uuidList) async {
     if (firstFetch.value || isClosed) return;
-    final uuids = uuidList.whereType<String>().where((id) => id.isNotEmpty).toSet();
-    await Future.wait([
-      for (final uuid in uuids) _summaryQueue.request(uuid),
-    ]);
+    final uuids = uuidList
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    await Future.wait([for (final uuid in uuids) _summaryQueue.request(uuid)]);
   }
 
   void _schedulePeopleSummary(List<String?> uuids) {
-    unawaited(updatePeopleSummary(uuids).catchError((Object error, StackTrace stack) {
-      debugPrint('Background summary calculation failed: $error');
-    }));
+    unawaited(
+      updatePeopleSummary(uuids).catchError((Object error, StackTrace stack) {
+        debugPrint('Background summary calculation failed: $error');
+      }),
+    );
   }
 
   // بروزرسانی خلاصه وضعیت اشخاص
@@ -1410,11 +1428,7 @@ class SyncController extends GetxController {
         // submissions. The stored remain_weight can be stale (for example,
         // when an older submission was saved without its color link).
         final includeUndelivered = invoice.pendingSupplierWeight > 0.0001;
-        List<SubmitDetail> allSubmitDetails = [];
         final handledReturnUuids = <String>{};
-        for (var s in invoice.submits) {
-          allSubmitDetails.addAll(s.details);
-        }
 
         for (var d in invoice.details) {
           if (d.syncStatus == SyncStatus.deleted) continue;
@@ -1439,22 +1453,19 @@ class SyncController extends GetxController {
                     ? returned.weight
                     : returned.qty * (d.ware?.unitWeight ?? 0)),
           );
-          var sds = allSubmitDetails.where(
-            (a) =>
-                a.syncStatus != SyncStatus.deleted &&
-                a.submit?.syncStatus != SyncStatus.deleted &&
-                a.wareUuid == d.wareUuid &&
-                (a.colorUuid == d.colorUuid ||
-                    ((a.colorUuid ?? '').trim().isEmpty &&
-                        invoice.details
-                                .where((item) => item.wareUuid == d.wareUuid)
-                                .length ==
-                            1)),
+          // Match delivery rows by their explicit invoice-detail UUID first.
+          // Falling back to only ware/color can assign a delivery to the
+          // wrong line when an invoice contains the same item more than once,
+          // which makes the undelivered-load report incomplete.
+          final sds = InvoicePurchaseCost.submittedDetailsFor(
+            d,
+            invoice.submits,
+            invoiceDetails: invoice.details,
           );
           double sentWeight = 0;
           double sentAmount = 0;
           for (var sent in sds) {
-            if (sent.submit?.isTemp != null && sent.submit?.isTemp != true) {
+            if (sent.submit?.isTemp != true) {
               sentWeight += sent.weight > 0
                   ? sent.weight
                   : sent.qty * (d.ware?.unitWeight ?? 0);

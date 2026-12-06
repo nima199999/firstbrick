@@ -60,6 +60,11 @@ class Returned {
   });
 
   factory Returned.fromJson(Map<String, dynamic> json) {
+    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
+    final parsedCreatedAt =
+        DateTime.tryParse(json['created_at']?.toString() ?? '');
+    final parsedUpdatedAt =
+        DateTime.tryParse(json['updated_at']?.toString() ?? '');
     return Returned(
       uuid: json['uuid'],
       customerUuid: json['customer_uuid'],
@@ -73,11 +78,11 @@ class Returned {
       weight: double.tryParse(json['weight'].toString()) ?? 0.0,
       type: json['type'],
       desc: json['desc'],
-      date: DateTime.parse(json['date']),
+      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
       remain: double.tryParse(json['remain'].toString()) ?? 0.0,
       isTemp: json['is_temp'] == 1,
-      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
-      updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
+      createdAt: parsedCreatedAt,
+      updatedAt: parsedUpdatedAt,
       syncStatus: SyncStatus.synced,
     );
   }

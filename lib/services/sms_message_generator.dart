@@ -590,17 +590,45 @@ class SmsMessageGenerator {
         '${AppConstants.imageUrl}/Person/$uuid.$extension?v=$cacheVersion';
   }
 
+  static String supplierStatementLink(
+    Person supplier, {
+    String extension = 'pdf',
+    DateTime? fromDate,
+    DateTime? toDate,
+    int? remainOverride,
+  }) {
+    final uuid = supplier.uuid ?? '';
+    final balance = remainOverride ?? supplier.summary.remain;
+    final balanceStatus = balance == 0
+        ? 'تسویه هستید'
+        : balance > 0
+        ? 'بدهکار هستید'
+        : 'بستانکار هستید';
+    final name = supplier.name
+        .replaceAll(RegExp(r'\s*[\(（][^\)）]*[\)）]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final range = fromDate == null
+        ? ''
+        : 'از ${AppDate.shortDate(fromDate)} تا ${AppDate.shortDate(toDate ?? fromDate)}\n';
+    final cacheVersion = DateTime.now().millisecondsSinceEpoch;
+    return 'همکار گرامی، $name، مانده حساب شما مبلغ '
+        '${balance.abs().toInt().toFormattedString()} ریال $balanceStatus.\n'
+        '$range'
+        'لینک صورت حساب برای بررسی جزییات به‌پیوست می‌باشد:\n'
+        '${AppConstants.imageUrl}/Person/$uuid.$extension?v=$cacheVersion';
+  }
+
   static String invoiceLink(Person customer, Invoice invoice) {
     String result = '"${AppStrings.dearCustomer} ${customer.name}"\n';
     result +=
         '${AppStrings.invoiceInfoSms(AppDate.shortDate(invoice.date), invoice.id.toString(), invoice.total.toFormattedString())}\n';
     result += '${AppStrings.seeInvoiceLink}\n';
-    // The uploaded invoice is a color JPEG. A version query prevents the
-    // customer's browser/messenger from reusing an older monochrome image
-    // cached under the same invoice URL.
+    // The server resolves the stored image format (JPEG/PNG) by UUID.
+    // Keeping the link extensionless avoids 404s when the upload format changes.
     final cacheVersion = DateTime.now().millisecondsSinceEpoch;
     result +=
-        '${AppConstants.imageUrl}/Invoice/${invoice.uuid}.png?v=$cacheVersion';
+        '${AppConstants.imageUrl}/Invoice/${invoice.uuid}?v=$cacheVersion';
 
     return result;
   }
@@ -616,7 +644,7 @@ class SmsMessageGenerator {
     if (includeLink) {
       final cacheVersion = DateTime.now().millisecondsSinceEpoch;
       result +=
-          '\n${AppStrings.seeInvoiceLink}\n${AppConstants.imageUrl}/Invoice/${invoice.uuid}.png?v=$cacheVersion';
+          '\n${AppStrings.seeInvoiceLink}\n${AppConstants.imageUrl}/Invoice/${invoice.uuid}?v=$cacheVersion';
     }
     return result;
   }

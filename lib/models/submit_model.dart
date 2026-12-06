@@ -53,9 +53,14 @@ class Submit {
   }) : date = date ?? DateTime.now();
 
   factory Submit.fromJson(Map<String, dynamic> json) {
+    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
+    final parsedCreatedAt =
+        DateTime.tryParse(json['created_at']?.toString() ?? '');
+    final parsedUpdatedAt =
+        DateTime.tryParse(json['updated_at']?.toString() ?? '');
     return Submit(
       uuid: json['uuid'],
-      date: DateTime.parse(json['date']),
+      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
       driverUuid: json['driver_uuid'],
       driverPhone: json['driver_phone'],
       invoiceUuid: json['invoice_uuid'],
@@ -65,8 +70,8 @@ class Submit {
       isByCustomer: json['is_by_customer'] == 1,
       isTemp: json['is_temp'] == 1,
       fare: json['fare'],
-      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
-      updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
+      createdAt: parsedCreatedAt,
+      updatedAt: parsedUpdatedAt,
         syncStatus: SyncStatus.synced
     );
   }
