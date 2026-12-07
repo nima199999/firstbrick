@@ -176,7 +176,12 @@ class Invoice {
               detail.qty > 0,
         );
     for (final supply in supplyRows) {
-      final explicit = supply.invoiceDetailUuid;
+      final rawExplicit = supply.invoiceDetailUuid?.trim();
+      final explicit = rawExplicit == null ||
+              rawExplicit.isEmpty ||
+              rawExplicit == '0'
+          ? null
+          : rawExplicit;
       final candidates = explicit != null
           ? activeDetails.where((detail) => detail.uuid == explicit).toList()
           : _legacyLineCandidates(activeDetails, supply);

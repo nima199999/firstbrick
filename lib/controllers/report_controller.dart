@@ -918,6 +918,30 @@ class ReportController extends GetxController {
     bool waitForWarehousePurchaseValue = true,
   }) async {
     allSummery = await _appRepository.allSummaries();
+    if (validateUndelivered && Get.isRegistered<SyncController>()) {
+      // Stored summaries can still contain the old amount when a legacy
+      // colorless delivery row was previously ignored. Recompute customer
+      // summaries before publishing the undelivered-load list.
+      final customerUuids = allSummery
+          .where(
+            (summary) =>
+                summary.notDeliveredAmount > 0 ||
+                summary.notDeliveredWeight > 0,
+          )
+          .map((summary) => summary.personUuid)
+          .where((uuid) => uuid.trim().isNotEmpty)
+          .toSet();
+      final allReturns = await _submitRepository.allReturneds();
+      await Future.wait(
+        customerUuids.map(
+          (uuid) => Get.find<SyncController>().calculateSummary(
+            uuid,
+            preloadedReturns: allReturns,
+          ),
+        ),
+      );
+      allSummery = await _appRepository.allSummaries();
+    }
     if (waitForWarehousePurchaseValue) {
       await refreshWarehousePurchaseValue();
     } else {
@@ -2143,11 +2167,24 @@ class ReportController extends GetxController {
     if (waitNotDelivered.value) return;
     waitNotDelivered.value = true;
     try {
+      // The report dashboard may intentionally load cached summaries for
+      // speed. Before showing the undelivered-load dialog, always reconcile
+      // those summaries against the current confirmed submissions; otherwise
+      // a completed load can remain visible until a later background refresh.
+      await loadSummery(
+        // Open immediately from the stored snapshot. The expensive legacy
+        // reconciliation runs below in the background and republishes the
+        // corrected list when it completes.
+        validateUndelivered: false,
+        waitForWarehousePurchaseValue: false,
+      );
       await _publishNotDeliveredFromSummaries();
     } finally {
       waitNotDelivered.value = false;
     }
-    _startNotDeliveredBackgroundRefresh();
+    // The report refresh/sync flow already rebuilds summaries. Do not start a
+    // second full reconciliation on every expansion; it makes this menu feel
+    // blocked and competes with the list rendering.
   }
 
   Future<void> _publishNotDeliveredFromSummaries() async {

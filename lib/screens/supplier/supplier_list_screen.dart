@@ -13,6 +13,7 @@ import 'package:khesht/ui/items/supplier_list_item.dart';
 import 'package:khesht/ui/widgets/search_history_button.dart';
 import 'package:khesht/utils/constants.dart';
 import 'package:khesht/utils/getx_id.dart';
+import 'package:khesht/utils/jalali_date.dart';
 import 'package:khesht/utils/strings.dart';
 import 'package:khesht/utils/search_history.dart';
 import 'package:khesht/utils/theme.dart';
@@ -1539,7 +1540,7 @@ String _formatMoney(int rial) {
 }
 
 String _jalaliDate(DateTime date) {
-  final jalali = Jalali.fromDateTime(date);
+  final jalali = AppDate.tryJalali(date) ?? Jalali.now();
   return _digits(
     '${jalali.year}/${jalali.month.toString().padLeft(2, '0')}/${jalali.day.toString().padLeft(2, '0')}',
   );

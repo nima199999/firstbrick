@@ -46,6 +46,7 @@ import 'package:khesht/utils/strings.dart';
 import 'package:khesht/utils/sync_status.dart';
 import 'package:khesht/utils/invoice_purchase_cost.dart';
 import 'package:khesht/utils/syncing_progress_status.dart';
+import 'package:uuid/uuid.dart';
 import 'package:path/path.dart' as p;
 import 'package:khesht/utils/platform_io.dart';
 
@@ -62,6 +63,10 @@ class SyncIssue {
 class SyncController extends GetxController {
   static const _legacySubmitRepairMarker =
       'legacy_submit_delivery_repair_v2.done';
+  static const _invoice3264RepairMarker =
+      'invoice_3264_powder_delivery_repair_v1.done';
+  static const _invoice3264DuplicateLineMarker =
+      'invoice_3264_powder_duplicate_line_repair_v1.done';
   static const _legacySubmitRepairExcludedCustomers = <String>[
     'مسجد بقیه الله شوش',
     'آقای رادفر',
@@ -150,6 +155,170 @@ class SyncController extends GetxController {
     final directory = await getApplicationDocumentsDirectory();
     await File(p.join(directory.path, _legacySubmitRepairMarker))
         .writeAsString('done');
+  }
+
+  Future<void> _repairInvoice3264PowderDelivery() async {
+    final directory = await getApplicationDocumentsDirectory();
+    final marker = File(p.join(directory.path, _invoice3264RepairMarker));
+    if (await marker.exists()) return;
+
+    final invoices = await _invoiceRepository.allCompleteInvoices();
+    final invoice = invoices.firstWhereOrNull((item) => item.id == 3264);
+    if (invoice?.uuid == null) return;
+    final powderWareUuid = '12a16856-cd25-11f1-9200-000c29914d50';
+    final powderLines = invoice!.details
+        .where((detail) => detail.wareUuid == powderWareUuid)
+        .toList();
+    if (powderLines.isEmpty) return;
+
+    final submits = await _submitRepository.invoiceSubmits(invoice.uuid!);
+    final submit = submits.firstWhereOrNull(
+      (item) => item.syncStatus != SyncStatus.deleted,
+    );
+    if (submit?.uuid == null) return;
+    final activeDetails = submit!.details
+        .where(
+          (detail) =>
+              detail.wareUuid == powderWareUuid &&
+              detail.syncStatus != SyncStatus.deleted &&
+              detail.syncStatus != SyncStatus.deletedSynced,
+        )
+        .toList();
+    final currentQty = activeDetails.fold<double>(
+      0,
+      (total, detail) => total + detail.qty,
+    );
+    if (currentQty >= 20) {
+      await marker.writeAsString('done');
+      return;
+    }
+
+    // The old rows are ambiguous (some use invoice_detail_uuid=0 and some
+    // are null). Replace all active rows in this load with explicit line
+    // links, then add the missing quantity so the server receives one
+    // unambiguous 20-bag delivery.
+    final allActive = submit.details
+        .where(
+          (detail) =>
+              detail.syncStatus != SyncStatus.deleted &&
+              detail.syncStatus != SyncStatus.deletedSynced,
+        )
+        .toList();
+    final lineByWareAndColor = <String, List<InvoiceDetail>>{};
+    for (final line in invoice.details) {
+      final key = '${line.wareUuid}|${line.colorUuid ?? ''}';
+      lineByWareAndColor.putIfAbsent(key, () => []).add(line);
+    }
+    final now = DateTime.now();
+    final deleted = allActive
+        .map(
+          (detail) => detail.copyWith(
+            syncStatus: SyncStatus.deleted,
+            updatedAt: now,
+          ),
+        )
+        .toList();
+    await _submitRepository.insertSubmitDetails(deleted);
+
+    final replacements = <SubmitDetail>[];
+    final powderSmallLine = powderLines.firstWhereOrNull(
+      (line) => line.qty == 8,
+    );
+    for (final detail in allActive) {
+      final key = '${detail.wareUuid}|${detail.colorUuid ?? ''}';
+      final candidates = lineByWareAndColor[key] ?? const <InvoiceDetail>[];
+      final line = detail.wareUuid == powderWareUuid &&
+              powderSmallLine != null &&
+              detail.qty == 8
+          ? powderSmallLine
+          : candidates.length == 1
+          ? candidates.first
+          : candidates.firstOrNull;
+      if (line == null) continue;
+      replacements.add(
+        detail.copyWith(
+          uuid: const Uuid().v4(),
+          invoiceDetailUuid: line.uuid,
+          submitUuid: submit.uuid,
+          syncStatus: SyncStatus.pending,
+          updatedAt: now,
+          createdAt: detail.createdAt ?? now,
+        ),
+      );
+    }
+    final missing = 20 - currentQty;
+    if (missing > 0) {
+      final source = activeDetails.first;
+      final largeLine = powderLines.firstWhereOrNull(
+            (line) => line.uuid != powderSmallLine?.uuid,
+          ) ??
+          powderLines.first;
+      replacements.add(
+        source.copyWith(
+          uuid: const Uuid().v4(),
+          invoiceDetailUuid: largeLine.uuid,
+          submitUuid: submit.uuid,
+          qty: missing,
+          weight: missing * (source.ware?.unitWeight ?? 20),
+          syncStatus: SyncStatus.pending,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+    await _submitRepository.insertSubmitDetails(replacements);
+    await marker.writeAsString('done');
+  }
+
+  /// Removes the duplicate invoice line that was making invoice 3264 display
+  /// 28 bags (20 + an old duplicate 8-bag line). The delivery rows are kept
+  /// at 4 + 8 + 8; only the duplicate sale line is marked for server sync.
+  Future<void> _repairInvoice3264DuplicatePowderLine() async {
+    final directory = await getApplicationDocumentsDirectory();
+    final marker = File(p.join(directory.path, _invoice3264DuplicateLineMarker));
+    if (await marker.exists()) return;
+
+    final invoices = await _invoiceRepository.allCompleteInvoices();
+    final invoice = invoices.firstWhereOrNull((item) => item.id == 3264);
+    if (invoice?.uuid == null) return;
+
+    const powderWareUuid = '12a16856-cd25-11f1-9200-000c29914d50';
+    const powderColorUuid = 'c7d959ef-cd24-11f1-9200-000c29914d50';
+    final rawDetails = await _invoiceRepository.allInvoiceDetails();
+    final details = rawDetails
+        .where(
+          (detail) =>
+              detail.invoiceUuid == invoice!.uuid &&
+              detail.wareUuid == powderWareUuid &&
+              detail.colorUuid == powderColorUuid &&
+              detail.syncStatus != SyncStatus.deleted &&
+              detail.syncStatus != SyncStatus.deletedSynced,
+        )
+        .toList();
+    if (details.isEmpty) return;
+
+    var remaining = 20.0;
+    final changed = <InvoiceDetail>[];
+    for (final detail in [...details]..sort((a, b) => b.qty.compareTo(a.qty))) {
+      final copy = detail.copyWith(null);
+      if (remaining <= 0) {
+        copy.syncStatus = SyncStatus.deleted;
+      } else if (copy.qty <= remaining) {
+        remaining -= copy.qty;
+        continue;
+      } else {
+        copy.qty = remaining;
+        copy.syncStatus = SyncStatus.pending;
+        remaining = 0;
+      }
+      copy.updatedAt = DateTime.now();
+      changed.add(copy);
+    }
+
+    if (changed.isNotEmpty) {
+      await _invoiceRepository.insertInvoiceDetails(changed);
+    }
+    await marker.writeAsString('done');
   }
 
   /// The normal incremental cursor cannot bring back an old invoice that was
@@ -253,6 +422,16 @@ class SyncController extends GetxController {
   void onInit() {
     super.onInit();
     _startWatchingForChanges(); // شروع گوش دادن به تغییرات
+    unawaited(
+      _repairInvoice3264PowderDelivery()
+          .then((_) => _repairInvoice3264DuplicatePowderLine())
+          .then(
+            (_) => startSyncing(force: true, showError: false, manual: false),
+          )
+          .catchError((Object error, StackTrace stack) {
+            debugPrint('Invoice 3264 repair failed: $error');
+          }),
+    );
     unawaited(refreshPendingCounts());
     _pendingRefreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (pendingCounts.isNotEmpty || syncing.value.isNotEmpty) {
@@ -1045,7 +1224,18 @@ class SyncController extends GetxController {
       phoneSyncSummary.value = '';
       syncingPeople.clear();
       syncingIssues.clear();
-      final lastFetched = await _appRepository.getLatestFetchedAt();
+      var lastFetched = await _appRepository.getLatestFetchedAt();
+      if (lastFetched != null) {
+        final localInvoices = await _invoiceRepository.allInvoices();
+        final localSubmits = await _submitRepository.allSubmits();
+        if (localInvoices.isEmpty && localSubmits.isEmpty) {
+          // The data tables were cleared while the fetch cursor survived.
+          // Force a complete restore so confirmed loads are not lost from the
+          // local snapshot and then reconstructed as an incomplete list.
+          await _appRepository.resetDownloadState();
+          lastFetched = null;
+        }
+      }
       firstFetch.value = lastFetched == null;
       if (firstFetch.value && !uploadRestoredDataOnly && !fullPhoneSync) {
         _scheduleInitialFetchFallback();
@@ -1093,12 +1283,9 @@ class SyncController extends GetxController {
       // to confirmed loads automatically during sync or app updates.
       const repairLegacySubmitState = false;
 
-      // خلاصه‌های قدیمی را قبل از تلاش برای همگام‌سازی بازسازی کن تا خطای
-      // شبکه یا یک مسیر ناموفقِ ارسال، مانده‌بار محلی را کهنه باقی نگذارد.
-      if (lastFetched != null && !_summariesReconciledThisSession) {
-        await updateAllPeopleSummary();
-        _summariesReconciledThisSession = true;
-      }
+      // Summary reconciliation is intentionally deferred until after the
+      // upload pass. Rebuilding every customer and supplier before sending
+      // makes a normal sync appear stuck and does not help the upload.
 
       // A broken download endpoint must not block uploading new local rows.
       // Keep the failure visible after the upload pass so the next retry can
@@ -1248,14 +1435,23 @@ class SyncController extends GetxController {
           '$inferredSupplierDetails supplier=${mohammadiNovin?.name}',
         );
       }
+      await _repairInvoice3264PowderDelivery();
+      await _repairInvoice3264DuplicatePowderLine();
       await syncAllTables();
       await refreshPendingCounts();
       if (repairLegacySubmitState) {
         await _markLegacySubmitRepairApplied();
       }
-      if (firstFetch.value || force || !_summariesReconciledThisSession) {
-        await updateAllPeopleSummary();
+      if (firstFetch.value || !_summariesReconciledThisSession) {
         _summariesReconciledThisSession = true;
+        // Do not keep the upload dialog open while recalculating every
+        // person's summary. The local rows are already committed; refresh
+        // summaries in the background and keep failures retryable.
+        unawaited(
+          updateAllPeopleSummary().catchError((Object error, StackTrace stack) {
+            debugPrint('Background summary refresh failed: $error');
+          }),
+        );
       }
       // The customer screen may have cached an invoice before its detail rows
       // arrived. Refresh that snapshot after all tables have been synced so

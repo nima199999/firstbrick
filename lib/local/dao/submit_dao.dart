@@ -225,8 +225,11 @@ class SubmitDao extends DatabaseAccessor<AppDatabase> with _$SubmitDaoMixin {
     final result = <String, double>{};
     for (final row in rows) {
       final qty = (row.data['qty'] as num).toDouble();
-      final lineUuid = row.data['line_uuid']?.toString();
-      if (lineUuid != null && lineUuid.isNotEmpty) {
+      final rawLineUuid = row.data['line_uuid']?.toString();
+      final lineUuid = rawLineUuid == null || rawLineUuid.isEmpty || rawLineUuid == '0'
+          ? null
+          : rawLineUuid;
+      if (lineUuid != null) {
         result[lineUuid] = (result[lineUuid] ?? 0) + qty;
         continue;
       }
@@ -234,11 +237,19 @@ class SubmitDao extends DatabaseAccessor<AppDatabase> with _$SubmitDaoMixin {
       // Legacy supply rows can be missing invoice_detail_uuid. Allocate them
       // to matching invoice lines so completed invoices do not remain open.
       var remaining = qty;
-      final candidates = details.where(
-        (detail) =>
-            detail.wareUuid == row.data['ware_uuid']?.toString() &&
-            detail.colorKey == (row.data['color_key']?.toString() ?? ''),
-      );
+      final wareUuid = row.data['ware_uuid']?.toString() ?? '';
+      final colorKey = row.data['color_key']?.toString() ?? '';
+      final sameWare = details
+          .where((detail) => detail.wareUuid == wareUuid)
+          .toList();
+      final exactColor = sameWare
+          .where((detail) => detail.colorKey == colorKey)
+          .toList();
+      final candidates = exactColor.isNotEmpty
+          ? exactColor
+          : colorKey.isEmpty && sameWare.length == 1
+          ? sameWare
+          : const <({String uuid, String wareUuid, String colorKey, double qty})>[];
       for (final detail in candidates) {
         if (remaining <= 0) break;
         final available = detail.qty - (result[detail.uuid] ?? 0);

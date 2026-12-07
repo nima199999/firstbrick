@@ -8,7 +8,24 @@ import 'package:khesht/models/pay_model.dart';
 import 'package:khesht/utils/strings.dart';
 import 'package:khesht/utils/sync_status.dart';
 import 'package:khesht/utils/theme.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 import 'package:uuid/uuid.dart';
+
+DateTime _safeChequeDate(Iterable<DateTime?> candidates) {
+  for (final candidate in candidates) {
+    if (candidate == null) continue;
+    try {
+      // The date picker/report code supports only the Gregorian range that
+      // can be converted by shamsi_date. Keep malformed legacy rows usable.
+      Jalali.fromDateTime(candidate);
+      return candidate;
+    } catch (_) {
+      // Try the creation/update timestamps before using the current date.
+    }
+  }
+  return DateTime.now();
+}
+
 class Cheque {
   String? uuid;
   DateTime date;
@@ -66,7 +83,7 @@ class Cheque {
     );
     return Cheque(
       uuid: json['uuid'],
-      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
+      date: _safeChequeDate([parsedDate, parsedCreatedAt, parsedUpdatedAt]),
       code: json['code'],
       bank: json['bank'],
       bankCode: int.tryParse(json['bank_code'].toString()) ?? 0,
@@ -158,7 +175,7 @@ class Cheque {
   static Cheque fromData(ChequeData data) {
     return Cheque(
       uuid: data.uuid,
-      date: data.date,
+      date: _safeChequeDate([data.date, data.createdAt, data.updatedAt]),
       code: data.code,
       bank: data.bank,
       bankCode: data.bankCode,
@@ -181,7 +198,11 @@ class Cheque {
   static Cheque fromCompanion(ChequeCompanion data) {
     return Cheque(
       uuid: data.uuid.value,
-      date: data.date.value,
+      date: _safeChequeDate([
+        data.date.value,
+        data.createdAt.value,
+        data.updatedAt.value,
+      ]),
       code: data.code.value,
       bank: data.bank.value,
       bankCode: data.bankCode.value,

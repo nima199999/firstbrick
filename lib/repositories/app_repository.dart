@@ -237,6 +237,19 @@ class AppRepository {
     return row?.read<String>('state');
   }
 
+  /// A local data reset must also reset the incremental-download cursor.
+  /// Otherwise the next sync asks only for changes after the old snapshot and
+  /// cannot restore rows that were deleted locally.
+  Future<void> resetDownloadState() async {
+    final db = _fetchDao.db;
+    await db.transaction(() async {
+      await db.delete(db.fetch).go();
+      await db.customStatement(
+        'DROP TABLE IF EXISTS server_download_checkpoint',
+      );
+    });
+  }
+
   Future<void> saveDownloadCheckpoint(
     String state,
     Future<void> Function() savePage,

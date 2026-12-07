@@ -20,8 +20,15 @@ class AppDate {
     if (date == null) {
       return '';
     }
-    final j = Jalali.fromDateTime(date);
-    return '${j.year}/${_twoDigits(j.month)}/${_twoDigits(j.day)}';
+    try {
+      final j = Jalali.fromDateTime(date);
+      return '${j.year}/${_twoDigits(j.month)}/${_twoDigits(j.day)}';
+    } on DateException {
+      // Legacy/server rows can contain a date outside shamsi_date's
+      // Gregorian conversion range. Keep the row visible instead of taking
+      // down the whole invoice/report screen.
+      return '${date.year}/${_twoDigits(date.month)}/${_twoDigits(date.day)}';
+    }
   }
 
   static String shortDateWithTime(DateTime date) {

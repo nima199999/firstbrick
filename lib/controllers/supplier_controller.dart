@@ -26,6 +26,7 @@ import 'package:khesht/utils/search_utils.dart';
 import 'package:khesht/utils/strings.dart';
 import 'package:khesht/utils/sync_status.dart';
 import 'package:khesht/utils/invoice_purchase_cost.dart';
+import 'package:khesht/utils/jalali_date.dart';
 import 'package:khesht/utils/platform_io.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 
@@ -34,6 +35,8 @@ import '../repositories/person_repository.dart';
 import '../repositories/invoice_repository.dart';
 
 class SupplierController extends GetxController {
+  Jalali _safeJalali(DateTime date) => AppDate.tryJalali(date) ?? Jalali.now();
+
   String? focusedSubmitUuid;
   final PersonRepository _personRepository;
   final PayRepository _payRepository;
@@ -967,7 +970,7 @@ class SupplierController extends GetxController {
     monthRemains.clear();
     _selectedSupplier.value.submits.forEach((element) {
       if (element.submit != null && element.syncStatus != SyncStatus.deleted) {
-        var jalaliDate = Jalali.fromDateTime(element.submit!.date);
+        var jalaliDate = _safeJalali(element.submit!.date);
         var jalai = Jalali(jalaliDate.year, jalaliDate.month);
         submits[jalai] ??= [];
         submits[jalai]!.add(element);
@@ -975,7 +978,7 @@ class SupplierController extends GetxController {
     });
     _selectedSupplier.value.pays.forEach((element) {
       if (element.syncStatus != SyncStatus.deleted) {
-        var jalaliDate = Jalali.fromDateTime(element.date);
+        var jalaliDate = _safeJalali(element.date);
         var jalai = Jalali(jalaliDate.year, jalaliDate.month);
         submits[jalai] ??= [];
         submits[jalai]!.add(element);
@@ -1624,7 +1627,7 @@ class SupplierController extends GetxController {
         fromDate.day,
       ).toDateTime();
       for (final entry in groupDates.entries) {
-        final groupJalali = Jalali.fromDateTime(entry.value);
+        final groupJalali = _safeJalali(entry.value);
         final groupDay = Jalali(
           groupJalali.year,
           groupJalali.month,
@@ -1636,7 +1639,7 @@ class SupplierController extends GetxController {
       }
       report.removeWhere((item) {
         final groupDate = groupDates[item.groupKey] ?? item.date;
-        final itemJalali = Jalali.fromDateTime(groupDate);
+        final itemJalali = _safeJalali(groupDate);
         final itemDay = Jalali(
           itemJalali.year,
           itemJalali.month,

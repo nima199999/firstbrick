@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:khesht/controllers/main_controller.dart';
 import 'package:khesht/controllers/sync_controller.dart';
 import 'package:khesht/utils/colors.dart';
 import 'package:khesht/utils/dimensions.dart';
@@ -19,7 +20,9 @@ class SyncStatusDialog extends StatefulWidget {
 class _SyncStatusDialogState extends State<SyncStatusDialog>
     with SingleTickerProviderStateMixin {
   final SyncController _syncController = Get.find();
+  final MainController _mainController = Get.find();
   late AnimationController _controller;
+  bool _closeCheckScheduled = false;
 
   static const double _width = 300;
   static const double _height = 240;
@@ -40,6 +43,21 @@ class _SyncStatusDialogState extends State<SyncStatusDialog>
     super.dispose();
   }
 
+  void _closeWhenNoPendingData(bool isSyncing, int pendingCount) {
+    if (_closeCheckScheduled || isSyncing || pendingCount > 0) return;
+    _closeCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      _closeCheckScheduled = false;
+      if (!mounted ||
+          _syncController.syncingStatus.value != SyncProgressStatus.finished ||
+          _syncController.allPendingCount() > 0) {
+        return;
+      }
+      _mainController.hideSyncBox();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Obx(() {
@@ -56,6 +74,7 @@ class _SyncStatusDialogState extends State<SyncStatusDialog>
       final phoneSyncSummary = _syncController.phoneSyncSummary.value;
       final issues = _syncController.syncingIssues.toList();
       final pendingCount = _syncController.allPendingCount();
+      _closeWhenNoPendingData(isSyncing, pendingCount);
       final waitSeconds = _syncController.syncWaitSeconds.value;
       final waitLabel =
           '${(waitSeconds ~/ 60).toString().padLeft(2, '0')}'
@@ -68,6 +87,16 @@ class _SyncStatusDialogState extends State<SyncStatusDialog>
         decoration: AppTheme.thinBorder.copyWith(color: AppColors.itemLight),
         child: Column(
           children: [
+            Align(
+              alignment: Alignment.topRight,
+              child: IconButton(
+                tooltip: 'بستن',
+                onPressed: _mainController.hideSyncBox,
+                icon: const Icon(Icons.close),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+              ),
+            ),
             Expanded(
               child: Center(
                 child: SingleChildScrollView(

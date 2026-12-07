@@ -8,7 +8,21 @@ import 'package:khesht/models/message_model.dart';
 import 'package:khesht/models/person_model.dart';
 import 'package:khesht/models/submit_detail_model.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 import 'package:uuid/uuid.dart';
+
+DateTime _safeSubmitDate(Iterable<DateTime?> candidates) {
+  for (final candidate in candidates) {
+    if (candidate == null) continue;
+    try {
+      Jalali.fromDateTime(candidate);
+      return candidate;
+    } catch (_) {
+      // Try the audit timestamps before falling back to today.
+    }
+  }
+  return DateTime.now();
+}
 
 class Submit {
   String? uuid;
@@ -60,7 +74,7 @@ class Submit {
         DateTime.tryParse(json['updated_at']?.toString() ?? '');
     return Submit(
       uuid: json['uuid'],
-      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
+      date: _safeSubmitDate([parsedDate, parsedCreatedAt, parsedUpdatedAt]),
       driverUuid: json['driver_uuid'],
       driverPhone: json['driver_phone'],
       invoiceUuid: json['invoice_uuid'],
@@ -141,7 +155,7 @@ class Submit {
   static Submit fromData(SubmitData data) {
     return Submit(
       uuid: data.uuid,
-      date: data.date,
+      date: _safeSubmitDate([data.date, data.createdAt, data.updatedAt]),
       driverUuid: data.driverUuid,
       driverPhone: data.driverPhone,
       invoiceUuid: data.invoiceUuid,
@@ -161,7 +175,11 @@ class Submit {
   static Submit fromCompanion(SubmitCompanion submitData) {
     return Submit(
       uuid: submitData.uuid.value,
-      date: submitData.date.value,
+      date: _safeSubmitDate([
+        submitData.date.value,
+        submitData.createdAt.value,
+        submitData.updatedAt.value,
+      ]),
       driverUuid: submitData.driverUuid.value,
       driverPhone: submitData.driverPhone.value,
       invoiceUuid: submitData.invoiceUuid.value,

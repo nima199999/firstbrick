@@ -216,9 +216,25 @@ class InvoiceRepository {
       if (includeDeliveryQuantities) {
         final storedDelivery = await _invoiceDao.db.submitDao
             .quantitiesByInvoiceLine(invoice.uuid ?? '');
+        final deliveryByProduct = await _invoiceDao.db.submitDao
+            .invoiceDeliveryQuantities(invoice.uuid ?? '');
+        final allocatedByProduct = <(String, String), double>{};
         for (final detail in invoice.details) {
-          detail.submittedQty =
-              storedDelivery[detail.uuid] ?? 0;
+          final storedQty = storedDelivery[detail.uuid] ?? 0;
+          final productKey = (
+            detail.wareUuid,
+            (detail.colorUuid ?? '').trim(),
+          );
+          final productTotal = deliveryByProduct[productKey] ?? 0;
+          final alreadyAllocated = allocatedByProduct[productKey] ?? 0;
+          final fallbackQty = (productTotal - alreadyAllocated)
+              .clamp(0.0, detail.qty)
+              .toDouble();
+          detail.submittedQty = storedQty > fallbackQty
+              ? storedQty
+              : fallbackQty;
+          allocatedByProduct[productKey] =
+              alreadyAllocated + detail.submittedQty;
         }
       }
       invoice.details = mergeDuplicateDetails(invoice.details);

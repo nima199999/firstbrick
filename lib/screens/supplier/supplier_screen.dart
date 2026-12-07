@@ -32,6 +32,7 @@ import 'package:khesht/ui/items/customer_list_item.dart';
 import 'package:khesht/ui/items/invoice_list_item.dart';
 import 'package:khesht/ui/items/pay_list_item.dart';
 import 'package:khesht/ui/widgets/statement_preview_page.dart';
+import 'package:khesht/utils/jalali_date.dart';
 import 'package:khesht/ui/items/submit_detail_list_item.dart';
 import 'package:khesht/ui/items/supplier_list_item.dart';
 import 'package:khesht/ui/widgets/remain_status.dart';
@@ -648,9 +649,9 @@ class _SupplierScreenState extends State<SupplierScreen>
                                 (returned) =>
                                     returned.syncStatus != SyncStatus.deleted,
                               )) {
-                                final returnDate = Jalali.fromDateTime(
-                                  returned.date,
-                                );
+                                final returnDate =
+                                    AppDate.tryJalali(returned.date) ??
+                                    Jalali.now();
                                 addToMonth(
                                   Jalali(returnDate.year, returnDate.month),
                                   (detail: item, returned: returned),
@@ -661,7 +662,8 @@ class _SupplierScreenState extends State<SupplierScreen>
                         }
                         for (final purchase in cont.linkedCustomerPurchases) {
                           final date = purchase.invoice.date;
-                          final jalaliDate = Jalali.fromDateTime(date);
+                          final jalaliDate =
+                              AppDate.tryJalali(date) ?? Jalali.now();
                           addToMonth(
                             Jalali(jalaliDate.year, jalaliDate.month),
                             purchase,
@@ -669,7 +671,8 @@ class _SupplierScreenState extends State<SupplierScreen>
                         }
                         for (final returned in cont.linkedCustomerReturns) {
                           final date = returned.returned.date;
-                          final jalaliDate = Jalali.fromDateTime(date);
+                          final jalaliDate =
+                              AppDate.tryJalali(date) ?? Jalali.now();
                           addToMonth(
                             Jalali(jalaliDate.year, jalaliDate.month),
                             returned,
@@ -1129,7 +1132,7 @@ class _SupplierScreenState extends State<SupplierScreen>
         startReportKey: fallbackStartReportKey,
       );
     }
-    final fromDate = Jalali.fromDateTime(settlement.date);
+    final fromDate = AppDate.tryJalali(settlement.date) ?? Jalali.now();
     final startReportKey = ReportDrawer.reportSelectionKey(settlement);
     return (
       reports: ReportDrawer.forDateRange(

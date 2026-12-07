@@ -73,7 +73,14 @@ class _InvoiceDetailListItemState extends State<InvoiceDetailListItem> {
             newSubmitQty += element.qty;
           }
         });
-        double totalSubmitQty = newSubmitQty + widget.detail.submittedQty;
+        // Recalculate confirmed quantity from the loaded submits. The detail
+        // snapshot can be stale after a confirmed load is downloaded again,
+        // which used to show a false remaining quantity on invoices such as
+        // 3754 even though the confirmed load matched the full line quantity.
+        final confirmedSubmitQty = cont.selectedInvoice.deliveredQtyFor(
+          widget.detail,
+        );
+        double totalSubmitQty = newSubmitQty + confirmedSubmitQty;
 
         final isExpanded = widget.onExpandedChanged != null
             ? widget.isExpanded

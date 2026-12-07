@@ -38,12 +38,12 @@ class InvoicePurchaseCost {
       }
       for (final submitted in submit.details) {
         if (submitted.syncStatus == SyncStatus.deleted ||
-            submitted.wareUuid != detail.wareUuid ||
-            (submitted.colorUuid ?? '') != (detail.colorUuid ?? '')) {
+            submitted.wareUuid != detail.wareUuid) {
           continue;
         }
 
-        final explicitLineUuid = submitted.invoiceDetailUuid?.trim() ?? '';
+        final rawLineUuid = submitted.invoiceDetailUuid?.trim() ?? '';
+        final explicitLineUuid = rawLineUuid == '0' ? '' : rawLineUuid;
         if (explicitLineUuid.isNotEmpty &&
             explicitLineUuid != (detail.uuid?.trim() ?? '')) {
           // A legacy supply row can point to a detail UUID that was replaced
@@ -57,6 +57,30 @@ class InvoicePurchaseCost {
               ) ??
               false;
           if (pointsToAnotherLiveLine) continue;
+        }
+
+        // Older delivery rows often have no color even though the invoice
+        // line has a color snapshot. When there is only one live line for
+        // this ware, that colorless row is the valid delivery for it. An
+        // explicit invoice-detail UUID remains authoritative even if its
+        // legacy color field is empty.
+        if (explicitLineUuid.isEmpty) {
+          final submittedColor = (submitted.colorUuid ?? '').trim();
+          final detailColor = (detail.colorUuid ?? '').trim();
+          final sameWareLines = invoiceDetails
+              ?.where(
+                (candidate) =>
+                    candidate.syncStatus != SyncStatus.deleted &&
+                    candidate.syncStatus != SyncStatus.deletedSynced &&
+                    candidate.wareUuid == detail.wareUuid,
+              )
+              .length;
+          final exactColor = submittedColor == detailColor;
+          final legacyColorlessMatch =
+              submittedColor.isEmpty &&
+              detailColor.isNotEmpty &&
+              sameWareLines == 1;
+          if (!exactColor && !legacyColorlessMatch) continue;
         }
         result.add(submitted);
       }

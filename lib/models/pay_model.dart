@@ -8,7 +8,21 @@ import 'package:khesht/models/person_model.dart';
 import 'package:khesht/utils/strings.dart';
 import 'package:khesht/utils/sync_status.dart';
 import 'package:khesht/utils/theme.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 import 'package:uuid/uuid.dart';
+
+DateTime _safePayDate(Iterable<DateTime?> candidates) {
+  for (final candidate in candidates) {
+    if (candidate == null) continue;
+    try {
+      Jalali.fromDateTime(candidate);
+      return candidate;
+    } catch (_) {
+      // Ignore malformed server audit dates and try the next timestamp.
+    }
+  }
+  return DateTime.now();
+}
 
 class Pay {
   String? uuid;
@@ -55,7 +69,7 @@ class Pay {
         DateTime.tryParse(json['updated_at']?.toString() ?? '');
     return Pay(
       uuid: json['uuid'],
-      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
+      date: _safePayDate([parsedDate, parsedCreatedAt, parsedUpdatedAt]),
       personUuid: json['person_uuid'],
       payMethod: payMethod,
       amount: int.tryParse(json['amount'].toString()) ?? 0,
@@ -100,7 +114,7 @@ class Pay {
   static Pay fromData(PayData data) {
     return Pay(
       uuid: data.uuid,
-      date: data.date,
+      date: _safePayDate([data.date, data.createdAt, data.updatedAt]),
       personUuid: data.personUuid,
       payMethod: data.payMethod,
       amount: data.amount,
@@ -117,7 +131,11 @@ class Pay {
   static Pay fromCompanion(PayCompanion data) {
     return Pay(
       uuid: data.uuid.value,
-      date: data.date.value,
+      date: _safePayDate([
+        data.date.value,
+        data.createdAt.value,
+        data.updatedAt.value,
+      ]),
       personUuid: data.personUuid.value,
       payMethod: data.payMethod.value,
       amount: data.amount.value,

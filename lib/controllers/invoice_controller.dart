@@ -1269,19 +1269,18 @@ class InvoiceController extends GetxController {
     for (var d in selectedInvoice.details) {
       d.submits.clear();
       d.submittedQty = 0;
-      for (var s in submits) {
-        if (s.syncStatus != SyncStatus.deleted) {
-          for (var sd in s.details) {
-            if (sd.matchesInvoiceLine(d.uuid, d.wareUuid, d.colorUuid) &&
-                sd.syncStatus != SyncStatus.deleted) {
-              sd.ware = d.ware;
-              sd.color = d.color;
-              d.submits.add(sd);
-            }
-          }
-        }
+      final submitted = InvoicePurchaseCost.submittedDetailsFor(
+        d,
+        submits,
+        invoiceDetails: selectedInvoice.details,
+      );
+      for (final sd in submitted) {
+        sd.ware = d.ware;
+        sd.color = d.color;
+        d.submits.add(sd);
         d.submittedQty = selectedInvoice.deliveredQtyFor(d);
       }
+      d.submittedQty = selectedInvoice.deliveredQtyFor(d);
     }
 
     final storedTotal = selectedInvoice.total;
