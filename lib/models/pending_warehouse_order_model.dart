@@ -1,4 +1,5 @@
 import 'package:uuid/uuid.dart';
+import 'package:khesht/utils/server_date.dart';
 
 class PendingWarehouseOrderItem {
   final String wareUuid;
@@ -137,7 +138,7 @@ class PendingWarehouseOrder {
   factory PendingWarehouseOrder.fromJson(Map<String, dynamic> json) {
     return PendingWarehouseOrder(
       id: json['id']?.toString(),
-      createdAt: DateTime.tryParse(json['createdAt']?.toString() ?? ''),
+      createdAt: parseServerDate(json['createdAt']),
       warehouseUuid: json['warehouseUuid']?.toString() ?? '',
       warehouseName: json['warehouseName']?.toString() ?? '',
       supplierUuid: json['supplierUuid']?.toString() ?? '',

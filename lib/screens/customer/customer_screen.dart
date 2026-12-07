@@ -657,6 +657,12 @@ class _CustomerScreenState extends State<CustomerScreen> {
   }
 
   _customerInfo(Person person) {
+    print('_customerInfo ${person.name}');
+    print('_customerInvoiceCostReady $_customerInvoiceCostReady');
+    print('person.summary.totalSell ${person.summary.totalSell}');
+    print('_customerInvoiceCost ${_customerInvoiceCost}');
+    print('person.summary.totalDiscount ${person.summary.totalDiscount}');
+    print('_customerDiscount ${_customerDiscount}');
     final netProfit = _customerInvoiceCostReady
         ? person.summary.totalSell -
               _customerInvoiceCost -

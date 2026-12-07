@@ -22,6 +22,7 @@ import 'package:khesht/utils/dimensions.dart';
 import 'package:khesht/utils/getx_id.dart';
 import 'package:khesht/utils/jalali_date.dart';
 import 'package:khesht/utils/strings.dart';
+import 'package:khesht/utils/sync_status.dart';
 import 'package:khesht/utils/syncing_progress_status.dart';
 import 'package:khesht/utils/search_history.dart';
 import 'package:khesht/utils/theme.dart';
@@ -335,8 +336,7 @@ class _CustomerListScreenState extends State<CustomerListScreen>
         _scheduleDailySalesCardReveal();
         if (_searchFocusNode.hasFocus) _finishSearch();
       }
-      if (_scrolledDown &&
-          !_personController.hasPendingUnknownIncomingCallNumber) {
+      if (_scrolledDown) {
         _personController.cancelIncomingCallOperations();
       }
       _scrolledDown = false;
@@ -1133,7 +1133,20 @@ class _CustomerListScreenState extends State<CustomerListScreen>
             reports,
             through: through,
           );
-          _customerSettlementDates[uuid] = settlement?.date;
+          // A debtor may have made payments without fully clearing the
+          // account. In that case lastSettlement is intentionally null, but
+          // the latest received payment is still the useful date to show in
+          // the debtor list.
+          final fallbackDate = customer.summary.remain > 0
+              ? customer.summary.lastReceiveDate ??
+                    _latestConfirmedLoadInvoiceDate(customer)
+              : customer.summary.remain < 0
+              ? customer.summary.lastPayDate ??
+                    _latestConfirmedLoadInvoiceDate(customer)
+              : customer.summary.lastReceiveDate ??
+                    customer.summary.lastPayDate ??
+                    _latestConfirmedLoadInvoiceDate(customer);
+          _customerSettlementDates[uuid] = settlement?.date ?? fallbackDate;
         } catch (error, stackTrace) {
           debugPrint('Settlement date load failed for $uuid: $error');
           debugPrintStack(stackTrace: stackTrace);
@@ -1143,6 +1156,25 @@ class _CustomerListScreenState extends State<CustomerListScreen>
     );
     if (!mounted || request != _settlementDatesRequest) return;
     setState(() => _settlementDatesLoading = false);
+  }
+
+  DateTime? _latestConfirmedLoadInvoiceDate(Person customer) {
+    final invoices = customer.invoices
+        .where(
+          (invoice) =>
+              !invoice.isTemp &&
+              invoice.syncStatus != SyncStatus.deleted &&
+              invoice.syncStatus != SyncStatus.deletedSynced,
+        )
+        .toList()
+      ..sort((first, second) => second.date.compareTo(first.date));
+
+    for (final invoice in invoices) {
+      if (invoice.details.any((detail) => detail.submittedQty > 0)) {
+        return invoice.date;
+      }
+    }
+    return null;
   }
 
   Widget _customerFilterDetailsPanel(PersonController controller) {

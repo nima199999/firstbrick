@@ -7,6 +7,7 @@ import 'package:khesht/models/color_model.dart';
 import 'package:khesht/models/factory_model.dart';
 import 'package:khesht/models/ware_model.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:drift/drift.dart';
@@ -45,8 +46,8 @@ class Category {
             factoryUuid: json['factory_uuid']?.toString() ?? "",
             name: json['name'],
             isActive: json['is_active']==1,
-            createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
-            updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
+            createdAt: parseServerDate(json['created_at']),
+            updatedAt: parseServerDate(json['updated_at']),
           syncStatus: SyncStatus.synced
           );
       return result;

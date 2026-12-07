@@ -201,7 +201,8 @@ class SubmitDao extends DatabaseAccessor<AppDatabase> with _$SubmitDaoMixin {
     final rows = await db.customSelect(
       'SELECT line_uuid, ware_uuid, COALESCE(color_uuid, \'\') AS color_key, '
       'SUM(qty) AS qty FROM active_invoice_supply '
-      'WHERE invoice_uuid=? GROUP BY line_uuid, ware_uuid, color_key',
+      'WHERE invoice_uuid=? AND is_temp=0 '
+      'GROUP BY line_uuid, ware_uuid, color_key',
       variables: [Variable<String>(invoiceUuid)],
     ).get();
 

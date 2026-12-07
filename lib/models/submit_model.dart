@@ -8,20 +8,21 @@ import 'package:khesht/models/message_model.dart';
 import 'package:khesht/models/person_model.dart';
 import 'package:khesht/models/submit_detail_model.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:uuid/uuid.dart';
 
 DateTime _safeSubmitDate(Iterable<DateTime?> candidates) {
   for (final candidate in candidates) {
-    if (candidate == null) continue;
+    if (candidate == null || candidate.millisecondsSinceEpoch <= 0) continue;
     try {
       Jalali.fromDateTime(candidate);
       return candidate;
     } catch (_) {
-      // Try the audit timestamps before falling back to today.
+      // Try the audit timestamps before using the sentinel date.
     }
   }
-  return DateTime.now();
+  return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 }
 
 class Submit {
@@ -67,11 +68,9 @@ class Submit {
   }) : date = date ?? DateTime.now();
 
   factory Submit.fromJson(Map<String, dynamic> json) {
-    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
-    final parsedCreatedAt =
-        DateTime.tryParse(json['created_at']?.toString() ?? '');
-    final parsedUpdatedAt =
-        DateTime.tryParse(json['updated_at']?.toString() ?? '');
+    final parsedDate = parseServerDate(json['date']);
+    final parsedCreatedAt = parseServerDate(json['created_at']);
+    final parsedUpdatedAt = parseServerDate(json['updated_at']);
     return Submit(
       uuid: json['uuid'],
       date: _safeSubmitDate([parsedDate, parsedCreatedAt, parsedUpdatedAt]),

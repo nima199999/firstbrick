@@ -7,6 +7,7 @@ import 'package:khesht/models/submit_model.dart';
 import 'package:khesht/models/ware_house_model.dart';
 import 'package:khesht/models/ware_model.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 int _storedPrice(dynamic value) {
@@ -164,10 +165,10 @@ class SubmitDetail {
       fromLending: json['from_lending'] == 1,
       wareHouseType: json['ware_house_type'],
       createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'].toString())
+          ? parseServerDate(json['created_at'])
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.tryParse(json['updated_at'].toString())
+          ? parseServerDate(json['updated_at'])
           : null,
       syncStatus: SyncStatus.synced,
     );

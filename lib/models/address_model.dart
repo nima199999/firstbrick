@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:intl/intl.dart';
 import 'package:khesht/local/database.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 const String contactOnlyAddressTag = 'invoice_contact_only';
@@ -42,8 +43,8 @@ class Address {
       personUuid: json['person_uuid'],
       address: json['address'],
       tag: json['tag'],
-      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
-      updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
+      createdAt: parseServerDate(json['created_at']),
+      updatedAt: parseServerDate(json['updated_at']),
         syncStatus: SyncStatus.synced
     );
   }

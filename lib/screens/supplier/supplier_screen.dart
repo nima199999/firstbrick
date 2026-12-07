@@ -2219,7 +2219,7 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
   bool _loading = true;
   bool _saving = false;
   bool _locked = false;
-  bool _showDefaultRow = true;
+  bool _showDefaultRow = false;
   final List<_ExtraPaymentRow> _extraRows = [];
   final Map<TextEditingController, FocusNode> _focusNodes = {};
   Timer? _saveAfterFocusLossTimer;
@@ -2274,6 +2274,7 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
       ..addAll(
         info.extraRows.map(
           (row) => _ExtraPaymentRow(
+            name: row.name,
             label: row.label,
             value: _englishDigits(row.value),
           ),
@@ -2302,14 +2303,130 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
   }
 
   bool get _hasNumericValues =>
-      (_showDefaultRow && _fullNameController.text.trim().isNotEmpty) ||
       _extraRows.any((row) => row.value.text.trim().isNotEmpty);
 
-  void _addExtraRow() {
+  Future<void> _addExtraRow() async {
+    final name = TextEditingController();
+    final title = TextEditingController();
+    final number = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    try {
+      final result = await showDialog<({String name, String title, String number})>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Center(
+            child: Text('ثبت اطلاعات بانکی', textAlign: TextAlign.center),
+          ),
+          content: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                TextFormField(
+                  controller: name,
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
+                  decoration: const InputDecoration(labelText: 'نام'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'نام را وارد کنید'
+                      : null,
+                ),
+                Autocomplete<String>(
+                  initialValue: TextEditingValue(text: title.text),
+                  optionsBuilder: (textEditingValue) {
+                    const suggestions = <String>[
+                      'کدملی',
+                      'شماره شبا',
+                      'شماره کارت',
+                    ];
+                    final query = textEditingValue.text.trim();
+                    if (query.isEmpty) return suggestions;
+                    return suggestions.where(
+                      (suggestion) => suggestion.contains(query),
+                    );
+                  },
+                  onSelected: (value) => title.text = value,
+                  fieldViewBuilder: (
+                    context,
+                    textEditingController,
+                    focusNode,
+                    onFieldSubmitted,
+                  ) {
+                    return TextFormField(
+                      controller: textEditingController,
+                      focusNode: focusNode,
+                      textAlign: TextAlign.right,
+                      textDirection: TextDirection.rtl,
+                      decoration: const InputDecoration(labelText: 'عنوان'),
+                      onChanged: (value) => title.text = value,
+                      onFieldSubmitted: (_) => onFieldSubmitted(),
+                      validator: (value) =>
+                          value == null || value.trim().isEmpty
+                              ? 'عنوان را وارد کنید'
+                              : null,
+                    );
+                  },
+                ),
+                TextFormField(
+                  controller: number,
+                  textAlign: TextAlign.right,
+                  textDirection: TextDirection.rtl,
+                  decoration: const InputDecoration(labelText: 'شماره'),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [_EnglishDigitsFormatter()],
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'شماره را وارد کنید'
+                      : null,
+                ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('انصراف'),
+            ),
+            TextButton(
+              onPressed: () {
+                final form = formKey.currentState;
+                if (form == null || !form.validate()) return;
+                Navigator.pop(context, (
+                  name: name.text.trim(),
+                  title: title.text.trim(),
+                  number: number.text.trim(),
+                ));
+              },
+              child: const Text('ذخیره'),
+            ),
+          ],
+        ),
+      );
+      if (result == null || !mounted) return;
+      setState(() {
+        _extraRows.add(_ExtraPaymentRow(
+          name: result.name,
+          label: result.title,
+          value: result.number,
+        ));
+      });
+      await _save();
+    } finally {
+      name.dispose();
+      title.dispose();
+      number.dispose();
+    }
+  }
+
+  Future<void> _removeExtraRow(_ExtraPaymentRow row) async {
+    if (_locked) return;
     setState(() {
-      _locked = false;
-      _extraRows.add(_ExtraPaymentRow());
+      _extraRows.remove(row);
+      row.dispose();
     });
+    await _save();
   }
 
   FocusNode _focusNodeFor(TextEditingController controller) {
@@ -2341,7 +2458,9 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
     final emptyRows = _extraRows
         .where(
           (row) =>
-              row.label.text.trim().isEmpty && row.value.text.trim().isEmpty,
+              row.name.text.trim().isEmpty &&
+              row.label.text.trim().isEmpty &&
+              row.value.text.trim().isEmpty,
         )
         .toList();
     for (final row in emptyRows) {
@@ -2349,7 +2468,17 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
     }
     _extraRows.removeWhere(emptyRows.contains);
     setState(() => _saving = true);
-    await _persistCurrentInfo();
+    try {
+      await _persistCurrentInfo();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('ذخیره اطلاعات انجام نشد')),
+          );
+      }
+    }
     if (!mounted) return;
     setState(() {
       _saving = false;
@@ -2374,6 +2503,7 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
         extraRows: _extraRows
             .map(
               (row) => SupplierPaymentExtraRow(
+                name: row.name.text,
                 label: row.label.text,
                 value: row.value.text,
               ),
@@ -2403,6 +2533,16 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
                 'اطلاعات تامین کننده',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
+              subtitle: const FittedBox(
+                alignment: Alignment.centerRight,
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'اطلاعات مورد نیاز جهت واریز وجه و ثبت چک',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(color: Colors.black54, fontSize: 10),
+                ),
+              ),
               controlAffinity: ListTileControlAffinity.leading,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -2421,36 +2561,33 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
                 ],
               ),
               children: [
-                const Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    'برای پرداخت وجه یا چک به این تامین‌کننده',
-                    style: TextStyle(color: Colors.black54, fontSize: 12),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                if (_showDefaultRow)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _stackedField(
-                      _fullNameController,
-                      _fullNameLabelController,
-                      Icons.person_outline,
-                      ltr: true,
-                      numeric: true,
-                      copyable: true,
-                    ),
-                  ),
+                const SizedBox(height: 14),
                 ..._extraRows.map(
                   (row) => Padding(
                     padding: const EdgeInsets.only(bottom: 12),
-                    child: _stackedField(
-                      row.value,
-                      row.label,
-                      Icons.person_outline,
-                      ltr: true,
-                      numeric: true,
-                      copyable: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: _stackedField(
+                            row.value,
+                            row.name,
+                            Icons.person_outline,
+                            ltr: true,
+                            numeric: true,
+                            copyable: true,
+                            copyTitle: row.label,
+                            bottomLabel: row.label,
+                          ),
+                        ),
+                        if (!_locked)
+                          IconButton(
+                            tooltip: 'حذف اطلاعات',
+                            icon: const Icon(Icons.delete_outline),
+                            color: Colors.redAccent,
+                            onPressed: () => _removeExtraRow(row),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -2467,7 +2604,24 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
     bool copyable = false,
     bool numeric = false,
     bool outlined = true,
+    TextEditingController? copyTitle,
   }) {
+    Future<void> copyValue() async {
+      final value = _englishDigits(controller.text.trim());
+      if (value.isEmpty) return;
+      await Clipboard.setData(ClipboardData(text: value));
+      if (!mounted) return;
+      final title = copyTitle?.text.trim() ?? '';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('${title.isEmpty ? 'شماره' : title} کپی شد'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+    }
+
     return TextField(
       controller: controller,
       focusNode: _focusNodeFor(controller),
@@ -2480,16 +2634,17 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
       decoration: InputDecoration(
         hintText: hint,
         prefixIcon: Icon(icon),
+        suffixIcon: copyable
+            ? IconButton(
+                tooltip: 'کپی',
+                icon: const Icon(Icons.copy_outlined),
+                onPressed: copyValue,
+              )
+            : null,
         isDense: true,
         border: outlined ? const OutlineInputBorder() : InputBorder.none,
       ),
-      onTap: copyable
-          ? () async {
-              final value = _englishDigits(controller.text.trim());
-              if (value.isEmpty) return;
-              await Clipboard.setData(ClipboardData(text: value));
-            }
-          : null,
+      onTap: copyable ? copyValue : null,
     );
   }
 
@@ -2501,6 +2656,8 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
     String? hint,
     bool copyable = false,
     bool numeric = false,
+    TextEditingController? copyTitle,
+    TextEditingController? bottomLabel,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2511,42 +2668,60 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
             border: Border.all(color: Colors.black26),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Stack(
-            clipBehavior: Clip.none,
+          child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: _field(
-                  controller,
-                  icon,
-                  ltr: ltr,
-                  hint: hint,
-                  copyable: copyable,
-                  numeric: numeric,
-                  outlined: false,
-                ),
-              ),
-              Positioned(
-                top: -13,
-                right: 10,
-                child: Container(
-                  color: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  width: 170,
-                  child: TextField(
-                    controller: labelController,
-                    focusNode: _focusNodeFor(labelController),
-                    readOnly: _locked,
-                    keyboardType: TextInputType.text,
-                    textAlign: TextAlign.right,
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 4),
-                      border: InputBorder.none,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: _field(
+                      controller,
+                      icon,
+                      ltr: ltr,
+                      hint: hint,
+                      copyable: copyable,
+                      numeric: numeric,
+                      outlined: false,
+                      copyTitle: copyTitle,
                     ),
                   ),
-                ),
+                  Positioned(
+                    top: -13,
+                    right: 10,
+                    child: Container(
+                      color: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      width: 170,
+                      child: TextField(
+                        controller: labelController,
+                        focusNode: _focusNodeFor(labelController),
+                        readOnly: _locked,
+                        keyboardType: TextInputType.text,
+                        textAlign: TextAlign.right,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(horizontal: 4),
+                          border: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
+              if (bottomLabel != null)
+                TextField(
+                  controller: bottomLabel,
+                  focusNode: _focusNodeFor(bottomLabel),
+                  readOnly: _locked,
+                  textAlign: TextAlign.right,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: 'عنوان',
+                    contentPadding: EdgeInsets.symmetric(horizontal: 4),
+                    border: InputBorder.none,
+                  ),
+                ),
             ],
           ),
         ),
@@ -2556,14 +2731,17 @@ class _SupplierPaymentInfoCardState extends State<_SupplierPaymentInfoCard> {
 }
 
 class _ExtraPaymentRow {
-  _ExtraPaymentRow({String label = '', String value = ''})
-      : label = TextEditingController(text: label),
+  _ExtraPaymentRow({String name = '', String label = '', String value = ''})
+      : name = TextEditingController(text: name),
+        label = TextEditingController(text: label),
         value = TextEditingController(text: value);
 
+  final TextEditingController name;
   final TextEditingController label;
   final TextEditingController value;
 
   void dispose() {
+    name.dispose();
     label.dispose();
     value.dispose();
   }

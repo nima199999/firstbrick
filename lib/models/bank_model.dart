@@ -2,6 +2,7 @@
 import 'package:drift/drift.dart';
 import 'package:khesht/local/database.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 class Bank {
@@ -83,9 +84,7 @@ class Bank {
   }
 
   factory Bank.fromJson(Map<String, dynamic> json) {
-    DateTime? parseDate(dynamic value) => value == null
-        ? null
-        : DateTime.tryParse(value.toString());
+    DateTime? parseDate(dynamic value) => parseServerDate(value);
 
     return Bank(
       uuid: json['uuid']?.toString(),

@@ -10,6 +10,7 @@ import 'package:khesht/repositories/phone_repository.dart';
 import 'package:khesht/repositories/submit_repository.dart';
 import 'package:khesht/repositories/ware_repository.dart';
 import 'package:khesht/services/sync_service.dart';
+import 'package:khesht/services/supplier_payment_info_service.dart';
 import 'package:khesht/utils/constants.dart';
 import 'package:workmanager/workmanager.dart';
 
@@ -44,6 +45,8 @@ class BackgroundSyncService {
       AppDatabase? database;
       try {
         database = AppDatabase();
+        SupplierPaymentInfoService.bindDatabase(database);
+        await SupplierPaymentInfoService.queueUnsyncedInfo();
         final repositories = _repositories(database);
         await _syncOnePendingBatch(repositories);
       } catch (_) {

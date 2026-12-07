@@ -1,6 +1,9 @@
 import 'dart:convert';
 
+import 'package:drift/drift.dart';
 import 'package:khesht/local/database.dart';
+import 'package:khesht/models/bank_model.dart';
+import 'package:khesht/utils/constants.dart';
 import 'package:khesht/utils/platform_io.dart';
 
 class StatementBankInfo {
@@ -59,6 +62,31 @@ class StatementBankSettings {
     final database = _database;
     if (database != null) {
       try {
+        final serverRows = await database
+            .customSelect(
+              '''
+              SELECT name, account_number, balance_key
+              FROM bank
+              WHERE uuid = ? AND sync_status NOT IN ('deleted', 'deleted_synced')
+              ''',
+              variables: [Variable<String>(AppConstants.statementBankUuid)],
+            )
+            .get();
+        if (serverRows.isNotEmpty) {
+          final row = serverRows.first;
+          final stored = StatementBankInfo(
+            cardNumber: row.read<String>('account_number').trim(),
+            shebaNumber: row.read<String>('balance_key').trim(),
+            bankName: row.read<String>('name').trim(),
+          );
+          if (stored.cardNumber.isNotEmpty ||
+              stored.shebaNumber.isNotEmpty ||
+              stored.bankName.isNotEmpty) {
+            _value = stored;
+            await _saveToDatabase(database, stored);
+            return;
+          }
+        }
         final rows = await database
             .customSelect(
               '''
@@ -114,6 +142,7 @@ class StatementBankSettings {
     final database = _database;
     if (database != null) {
       await _saveToDatabase(database, value);
+      await _saveToServerBank(database, value);
     }
     final directory = await getApplicationDocumentsDirectory();
     final file = File('${directory.path}/$_fileName');
@@ -136,5 +165,48 @@ class StatementBankSettings {
       ''',
       [value.cardNumber.trim(), value.shebaNumber.trim(), value.bankName.trim()],
     );
+  }
+
+  static Future<void> _saveToServerBank(
+    AppDatabase database,
+    StatementBankInfo value,
+  ) async {
+    final now = DateTime.now();
+    await database.customStatement(
+      '''
+      INSERT INTO bank
+        (uuid, name, sender, balance_key, account_number, balance,
+         balance_date, created_at, updated_at, sync_status)
+      VALUES (?, ?, ?, ?, ?, 0, NULL, ?, ?, 'pending')
+      ON CONFLICT(uuid) DO UPDATE SET
+        name = excluded.name,
+        sender = excluded.sender,
+        balance_key = excluded.balance_key,
+        account_number = excluded.account_number,
+        updated_at = excluded.updated_at,
+        sync_status = 'pending'
+      ''',
+      [
+        AppConstants.statementBankUuid,
+        value.bankName.trim(),
+        'statement_bank',
+        value.shebaNumber.trim(),
+        value.cardNumber.trim(),
+        now,
+        now,
+      ],
+    );
+  }
+
+  static Future<void> applyServerBank(Bank bank) async {
+    if (bank.uuid != AppConstants.statementBankUuid) return;
+    final value = StatementBankInfo(
+      cardNumber: bank.accountNumber,
+      shebaNumber: bank.balanceKey,
+      bankName: bank.name,
+    );
+    _value = value;
+    final database = _database;
+    if (database != null) await _saveToDatabase(database, value);
   }
 }

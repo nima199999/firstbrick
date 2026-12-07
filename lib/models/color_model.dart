@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:khesht/local/database.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:khesht/utils/strings.dart';
 import 'package:uuid/uuid.dart';
 
@@ -26,10 +27,10 @@ class Color {
       uuid: json['uuid'],
       name: json['name'],
       createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'].toString())
+          ? parseServerDate(json['created_at'])
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.tryParse(json['updated_at'].toString())
+          ? parseServerDate(json['updated_at'])
           : null,
       syncStatus: SyncStatus.synced,
     );

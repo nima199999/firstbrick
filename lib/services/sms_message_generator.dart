@@ -402,8 +402,7 @@ class SmsMessageGenerator {
 
     for (var element in submit.details) {
       if (element.supplierUuid == supplier.uuid) {
-        result +=
-            '${element.qty.toFormattedString()} ${element.ware?.unit ?? ''} ${element.ware?.category?.name ?? ''} ${element.ware?.name ?? ''} ${_colorName(element)} ${element.packCount > 0 ? '(${element.packCount} ${AppStrings.pack})' : ''}\n';
+        result += '${_itemLine(element)}\n';
       }
     }
 

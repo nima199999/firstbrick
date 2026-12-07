@@ -20,6 +20,13 @@ class PersonRoleDao extends DatabaseAccessor<AppDatabase> with _$PersonRoleDaoMi
     return await (select(personRole)..where((tbl) => tbl.syncStatus.equals(SyncStatus.pending))).get();
   }
 
+  Future<void> deleteInvalidPendingRecords() async {
+    await customStatement(
+      "DELETE FROM person_role WHERE sync_status = ? AND (person_uuid IS NULL OR trim(person_uuid) = '')",
+      [SyncStatus.pending],
+    );
+  }
+
   // دریافت رکوردهایی که حذف شده اند
   Future<List<PersonRoleData>> getDeletedRecords() async {
     return await (select(personRole)..where((tbl) => tbl.syncStatus.equals(SyncStatus.deleted))).get();

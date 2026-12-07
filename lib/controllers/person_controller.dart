@@ -447,7 +447,7 @@ class PersonController extends GetxController {
     if (!force &&
         _allPerson.isNotEmpty &&
         loadedAt != null &&
-        DateTime.now().difference(loadedAt) < const Duration(seconds: 30)) {
+        DateTime.now().difference(loadedAt) < const Duration(seconds: 2)) {
       return;
     }
     final currentLoad = _customersLoad;
@@ -1059,11 +1059,18 @@ class PersonController extends GetxController {
     } else if (!isSms && callState == 'ended') {
       _incomingCallEndTimers.remove(normalizedNumber)?.cancel();
       _incomingCallEndTimers[normalizedNumber] = Timer(
-        const Duration(seconds: 3),
+        const Duration(seconds: 2),
         () {
           _incomingCallEndTimers.remove(normalizedNumber);
           _activeIncomingCallNumbers.remove(normalizedNumber);
           _unknownIncomingCallOffers.remove(normalizedNumber);
+          // The toolbar offer belongs to this call. Clear it when the call
+          // really ends so the add-customer icon stops pulsing automatically.
+          if (_normalizePhone(_pendingUnknownIncomingCallNumber) ==
+              normalizedNumber) {
+            _pendingUnknownIncomingCallNumber = null;
+            unknownIncomingCallPending.value = false;
+          }
           _rebuildLiveIncomingCallCustomerUuids();
           incomingCallPriorityVersion.value++;
           _notifyPeopleList();
@@ -3343,10 +3350,11 @@ class PersonController extends GetxController {
     if (recordedAt != null && payment.date.isAfter(recordedAt)) {
       return recordedAt;
     }
-    // Legacy cheque rows may have neither creation timestamp and may keep
-    // only the future due date in Pay.date. They were received now, so do not
-    // exclude them from the current settlement calculation.
-    return payment.date.isAfter(DateTime.now()) ? DateTime.now() : payment.date;
+    // A legacy cheque may contain only its future due date.  Do not replace
+    // that date with DateTime.now(): doing so fabricates a settlement today.
+    // With no reliable recorded-at timestamp, the due date must remain the
+    // source date and will naturally be excluded from a report ending today.
+    return payment.date;
   }
 
   Future<bool> uploadReport(String uuid, String path) async {

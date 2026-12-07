@@ -906,7 +906,8 @@ class ReportDrawer {
       if (crossedZero &&
           isFinancialTransaction(report) &&
           !_isDiscountTransaction(report) &&
-          !subject.startsWith('عودت چک')) {
+          !subject.startsWith('عودت چک') &&
+          report.date.millisecondsSinceEpoch > 0) {
         settlement = report;
       }
     }

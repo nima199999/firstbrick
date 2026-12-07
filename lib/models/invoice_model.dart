@@ -8,6 +8,7 @@ import 'package:khesht/models/person_model.dart';
 import 'package:khesht/models/submit_model.dart';
 import 'package:khesht/models/submit_detail_model.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 class Invoice {
@@ -72,31 +73,32 @@ class Invoice {
   }) : date = date ?? DateTime.now();
 
   factory Invoice.fromJson(Map<String, dynamic> json) {
-    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
-    final parsedCreatedAt = DateTime.tryParse(
-      json['created_at']?.toString() ?? '',
-    );
-    final parsedUpdatedAt = DateTime.tryParse(
-      json['updated_at']?.toString() ?? '',
-    );
+    double number(dynamic value) => value is num
+        ? value.toDouble()
+        : double.tryParse(value?.toString() ?? '') ?? 0;
+
+    final parsedDate = parseServerDate(json['date']);
+    final parsedCreatedAt = parseServerDate(json['created_at']);
+    final parsedUpdatedAt = parseServerDate(json['updated_at']);
     final rawDescription = json['desc']?.toString();
     final safeDescription = rawDescription == null || rawDescription.length <= 225
         ? rawDescription
         : rawDescription.substring(0, 225);
     return Invoice(
       id: json['id'],
-      uuid: json['uuid'],
-      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
-      customerUuid: json['customer_uuid'],
-      marketerUuid: json['marketer_uuid'],
-      addressUuid: json['address_uuid'],
-      orderBy: json['order_by'],
+      uuid: json['uuid']?.toString(),
+      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      customerUuid: json['customer_uuid']?.toString() ?? '',
+      marketerUuid: json['marketer_uuid']?.toString(),
+      addressUuid: json['address_uuid']?.toString(),
+      orderBy: json['order_by']?.toString(),
       desc: safeDescription,
-      total: json['total'].toDouble(),
-      discount: json['discount'].toDouble(),
-      remain: json['remain'].toDouble(),
-      totalWeight: json['total_weight'].toDouble(),
-      remainWeight: json['remain_weight'].toDouble(),
+      total: number(json['total']),
+      discount: number(json['discount']),
+      remain: number(json['remain']),
+      totalWeight: number(json['total_weight']),
+      remainWeight: number(json['remain_weight']),
       isArchive: json['is_archive'] == 1,
       isMark: json['is_mark'] == 1,
       isTemp: json['is_temp'] == 1,

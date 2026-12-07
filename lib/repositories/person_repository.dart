@@ -12,6 +12,7 @@ import 'package:khesht/models/phone_model.dart';
 import 'package:khesht/models/submit_model.dart';
 import 'package:khesht/models/summary_model.dart';
 import 'package:khesht/services/basic_api_service.dart';
+import 'package:khesht/services/supplier_payment_info_service.dart';
 import 'package:khesht/utils/sync_status.dart';
 
 import '../models/person_model.dart';
@@ -53,15 +54,14 @@ class PersonRepository {
     bool includeAddresses = true,
     bool includeLatestAddresses = true,
     bool includeLatestInvoiceType = false,
-  }) =>
-      _getAllPeopleByRole(
-        role,
-        includePhones: includePhones,
-        includeAddresses: includeAddresses,
-        includeLatestAddresses: includeLatestAddresses,
-        includeLatestInvoiceType: includeLatestInvoiceType,
-        rethrowOnError: false,
-      );
+  }) => _getAllPeopleByRole(
+    role,
+    includePhones: includePhones,
+    includeAddresses: includeAddresses,
+    includeLatestAddresses: includeLatestAddresses,
+    includeLatestInvoiceType: includeLatestInvoiceType,
+    rethrowOnError: false,
+  );
 
   /// Reads all people without converting a database failure into an empty
   /// result. Incoming-call matching uses this to avoid false "new customer"
@@ -72,15 +72,14 @@ class PersonRepository {
     bool includeAddresses = true,
     bool includeLatestAddresses = true,
     bool includeLatestInvoiceType = false,
-  }) =>
-      _getAllPeopleByRole(
-        role,
-        includePhones: includePhones,
-        includeAddresses: includeAddresses,
-        includeLatestAddresses: includeLatestAddresses,
-        includeLatestInvoiceType: includeLatestInvoiceType,
-        rethrowOnError: true,
-      );
+  }) => _getAllPeopleByRole(
+    role,
+    includePhones: includePhones,
+    includeAddresses: includeAddresses,
+    includeLatestAddresses: includeLatestAddresses,
+    includeLatestInvoiceType: includeLatestInvoiceType,
+    rethrowOnError: true,
+  );
 
   Future<List<Person>> _getAllPeopleByRole(
     String role, {
@@ -104,8 +103,8 @@ class PersonRepository {
         includeLatestAddresses && role == PersonRole.customer
         ? await _personDao.getLatestSubmitAddressByCustomer()
         : const <String, String>{};
-    final latestInvoices = includeLatestInvoiceType &&
-            role == PersonRole.customer
+    final latestInvoices =
+        includeLatestInvoiceType && role == PersonRole.customer
         ? await _personDao.latestInvoiceByCustomer(
             allPersons.map((record) => record.person?.uuid).whereType<String>(),
           )
@@ -160,8 +159,8 @@ class PersonRepository {
         includeLatestAddresses && role == PersonRole.customer
         ? await _personDao.getLatestSubmitAddressByCustomer()
         : const <String, String>{};
-    final latestInvoices = includeLatestInvoiceType &&
-            role == PersonRole.customer
+    final latestInvoices =
+        includeLatestInvoiceType && role == PersonRole.customer
         ? await _personDao.latestInvoiceByCustomer(
             people.map((record) => record.person!.uuid),
           )
@@ -189,9 +188,7 @@ class PersonRepository {
       _personDao.getLatestInvoiceAddressByCustomer(
         customerUuids: customerUuids,
       ),
-      _personDao.getLatestSubmitAddressByCustomer(
-        customerUuids: customerUuids,
-      ),
+      _personDao.getLatestSubmitAddressByCustomer(customerUuids: customerUuids),
     ]);
     final invoiceAddresses = results[0];
     final submitAddresses = results[1];
@@ -275,19 +272,37 @@ class PersonRepository {
   // ثبت لیست در دیتابیس
   Future<List<Person>> insertPersons(List<dynamic> personList) async {
     List<PersonCompanion> insertPerson = [];
+    // Downloads run before uploads. Preserve a locally edited supplier until
+    // its payment information has actually reached the server.
+    final pendingSupplierUuids = <String>{};
+    for (final local in await _personDao.getPendingRecords()) {
+      if (await SupplierPaymentInfoService.loadStored(local.uuid) != null) {
+        pendingSupplierUuids.add(local.uuid);
+      }
+    }
 
     for (var person in personList) {
+      if (person is Person && pendingSupplierUuids.contains(person.uuid)) {
+        continue;
+      }
       insertPerson.add(Person.toCompanion(person));
     }
     if (insertPerson.isNotEmpty) {
       try {
         await _personDao.insertPersons(insertPerson);
+        for (final person in personList.whereType<Person>()) {
+          final info = person.supplierPaymentInfo;
+          final uuid = person.uuid;
+          if (info != null && uuid != null && !pendingSupplierUuids.contains(uuid)) {
+            await SupplierPaymentInfoService.save(uuid, info, fromServer: true);
+          }
+        }
       } catch (e) {
         return [];
       }
     }
 
-    return insertPerson.map((p) => Person.fromCompanion(p)).toList();
+    return personList.whereType<Person>().toList();
   }
 
   Future<int> deletePerson(String uuid) => _personDao.deletePerson(uuid);
@@ -312,6 +327,7 @@ class PersonRepository {
 
   // دریافت رکوردهای نیازمند همگام‌سازی
   Future<List<PersonRole>> getPersonRolePendingRecords() async {
+    await _personRoleDao.deleteInvalidPendingRecords();
     final pendingRecords = await _personRoleDao.getPendingRecords();
     return pendingRecords
         .toList()
@@ -336,6 +352,11 @@ class PersonRepository {
     List<PersonRoleCompanion> insertPersonRole = [];
 
     for (var personRole in personRoleList) {
+      if (personRole is PersonRole &&
+          (personRole.personUuid == null ||
+              personRole.personUuid!.trim().isEmpty)) {
+        continue;
+      }
       insertPersonRole.add(PersonRole.toCompanion(personRole));
     }
     if (insertPersonRole.isNotEmpty) {
@@ -433,14 +454,31 @@ class PersonRepository {
   // ارسال اطلاعات به سرور
   Future<List<Person>> syncPersonChanges(List<Person> pendingRecords) async {
     try {
+      final paymentInfo = <String, SupplierPaymentInfo?>{};
+      for (final person in pendingRecords) {
+        final uuid = person.uuid;
+        if (uuid != null) {
+          paymentInfo[uuid] = await SupplierPaymentInfoService.loadStored(uuid);
+        }
+      }
       // ارسال تغییرات به سرور
       List<Person> synced = await _personService.syncWithServer(
         pendingRecords,
-        (p) => p.toJson(),
+        (p) {
+          final json = p.toJson();
+          json['desc'] = SupplierPaymentInfoService.packDescription(
+            p.desc,
+            paymentInfo[p.uuid],
+          );
+          return json;
+        },
       );
 
       // به‌روزرسانی وضعیت رکوردها به "synced"
       for (var record in synced) {
+        if (record.uuid != null) {
+          await SupplierPaymentInfoService.markSynced(record.uuid!);
+        }
         await _personDao.updateSyncStatus(
           record.uuid ?? "",
           SyncStatus.synced,
@@ -493,9 +531,13 @@ class PersonRepository {
     List<PersonRole> pendingRecords,
   ) async {
     try {
+      final validRecords = pendingRecords
+          .where((record) => record.personUuid?.trim().isNotEmpty == true)
+          .toList();
+      if (validRecords.isEmpty) return [];
       // ارسال تغییرات به سرور
       List<PersonRole> synced = await _personRoleService.syncWithServer(
-        pendingRecords,
+        validRecords,
         (p) => p.toJson(),
       );
 

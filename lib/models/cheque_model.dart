@@ -6,6 +6,7 @@ import 'package:khesht/models/category_color_model.dart';
 import 'package:khesht/models/category_model.dart';
 import 'package:khesht/models/pay_model.dart';
 import 'package:khesht/utils/strings.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:khesht/utils/sync_status.dart';
 import 'package:khesht/utils/theme.dart';
 import 'package:shamsi_date/shamsi_date.dart';
@@ -13,17 +14,17 @@ import 'package:uuid/uuid.dart';
 
 DateTime _safeChequeDate(Iterable<DateTime?> candidates) {
   for (final candidate in candidates) {
-    if (candidate == null) continue;
+    if (candidate == null || candidate.millisecondsSinceEpoch <= 0) continue;
     try {
       // The date picker/report code supports only the Gregorian range that
       // can be converted by shamsi_date. Keep malformed legacy rows usable.
       Jalali.fromDateTime(candidate);
       return candidate;
     } catch (_) {
-      // Try the creation/update timestamps before using the current date.
+      // Try the creation/update timestamps before using the sentinel date.
     }
   }
-  return DateTime.now();
+  return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 }
 
 class Cheque {
@@ -74,13 +75,9 @@ class Cheque {
   }):date=date??DateTime.now(),status=status??Cheque.wait;
 
   factory Cheque.fromJson(Map<String, dynamic> json) {
-    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
-    final parsedCreatedAt = DateTime.tryParse(
-      json['created_at']?.toString() ?? '',
-    );
-    final parsedUpdatedAt = DateTime.tryParse(
-      json['updated_at']?.toString() ?? '',
-    );
+    final parsedDate = parseServerDate(json['date']);
+    final parsedCreatedAt = parseServerDate(json['created_at']);
+    final parsedUpdatedAt = parseServerDate(json['updated_at']);
     return Cheque(
       uuid: json['uuid'],
       date: _safeChequeDate([parsedDate, parsedCreatedAt, parsedUpdatedAt]),

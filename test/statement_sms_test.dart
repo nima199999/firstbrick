@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:khesht/models/address_model.dart';
+import 'package:khesht/models/invoice_model.dart';
+import 'package:khesht/models/pay_model.dart';
 import 'package:khesht/models/person_model.dart';
 import 'package:khesht/models/phone_model.dart';
 import 'package:khesht/models/submit_model.dart';
@@ -59,6 +61,56 @@ void main() {
     );
 
     expect(settlement?.groupKey, 'pay:payment');
+  });
+
+  test('incomplete server payment does not get today as its date', () {
+    final payment = Pay.fromJson({
+      'uuid': '00000000-0000-0000-0000-000000000001',
+      'person_uuid': '00000000-0000-0000-0000-000000000002',
+      'amount': 100,
+      'pay_method': Pay.cash,
+      'type': Pay.receive,
+    });
+
+    expect(payment.date.millisecondsSinceEpoch, 0);
+    expect(payment.date.difference(DateTime.now()).inDays, lessThan(0));
+  });
+
+  test('server Unix timestamps keep the original invoice and payment dates', () {
+    const timestamp = 1759276800;
+    final invoice = Invoice.fromJson({
+      'id': 1,
+      'uuid': '00000000-0000-0000-0000-000000000003',
+      'date': timestamp,
+      'customer_uuid': '00000000-0000-0000-0000-000000000002',
+    });
+    final payment = Pay.fromJson({
+      'uuid': '00000000-0000-0000-0000-000000000004',
+      'date': timestamp,
+      'person_uuid': '00000000-0000-0000-0000-000000000002',
+      'amount': 100,
+      'pay_method': Pay.cash,
+      'type': Pay.receive,
+    });
+
+    final expected = DateTime.fromMillisecondsSinceEpoch(timestamp * 1000);
+    expect(invoice.date, expected);
+    expect(payment.date, expected);
+  });
+
+  test('zero server date uses a valid audit date instead of year 1348', () {
+    final payment = Pay.fromJson({
+      'uuid': '00000000-0000-0000-0000-000000000005',
+      'date': 0,
+      'created_at': 1638528749,
+      'person_uuid': '00000000-0000-0000-0000-000000000002',
+      'amount': 100,
+      'pay_method': Pay.cash,
+      'type': Pay.receive,
+    });
+
+    expect(payment.date, DateTime.fromMillisecondsSinceEpoch(1638528749 * 1000));
+    expect(payment.date.year, greaterThan(1970));
   });
 
   test('settlement uses an overpayment that makes the customer a creditor', () {

@@ -5,22 +5,25 @@ import 'package:khesht/local/database.dart';
 import 'package:khesht/utils/platform_io.dart';
 
 class SupplierPaymentExtraRow {
-  const SupplierPaymentExtraRow({this.label = '', this.value = ''});
+  const SupplierPaymentExtraRow({this.name = '', this.label = '', this.value = ''});
 
+  final String name;
   final String label;
   final String value;
 
   factory SupplierPaymentExtraRow.fromJson(Map<String, dynamic> json) {
     return SupplierPaymentExtraRow(
+      name: json['name']?.toString() ?? '',
       label: json['label']?.toString() ?? '',
       value: json['value']?.toString() ?? '',
     );
   }
 
   Map<String, String> toJson() => {
-        'label': label.trim(),
-        'value': value.trim(),
-      };
+    'name': name.trim(),
+    'label': label.trim(),
+    'value': value.trim(),
+  };
 }
 
 class SupplierPaymentInfo {
@@ -50,9 +53,11 @@ class SupplierPaymentInfo {
     final extraRows = json['extraRows'] is List
         ? (json['extraRows'] as List)
               .whereType<Map>()
-              .map((row) => SupplierPaymentExtraRow.fromJson(
-                    Map<String, dynamic>.from(row),
-                  ))
+              .map(
+                (row) => SupplierPaymentExtraRow.fromJson(
+                  Map<String, dynamic>.from(row),
+                ),
+              )
               .toList()
         : const <SupplierPaymentExtraRow>[];
     return SupplierPaymentInfo(
@@ -69,33 +74,96 @@ class SupplierPaymentInfo {
   }
 
   Map<String, dynamic> toJson() => {
-        'fullNameLabel': fullNameLabel.trim(),
-        'cardNumberLabel': cardNumberLabel.trim(),
-        'shebaNumberLabel': shebaNumberLabel.trim(),
-        'nationalIdLabel': nationalIdLabel.trim(),
-        'cardNumber': cardNumber.trim(),
-        'shebaNumber': shebaNumber.trim(),
-        'nationalId': nationalId.trim(),
-        'fullName': fullName.trim(),
-        'extraRows': extraRows.map((row) => row.toJson()).toList(),
-      };
+    'fullNameLabel': fullNameLabel.trim(),
+    'cardNumberLabel': cardNumberLabel.trim(),
+    'shebaNumberLabel': shebaNumberLabel.trim(),
+    'nationalIdLabel': nationalIdLabel.trim(),
+    'cardNumber': cardNumber.trim(),
+    'shebaNumber': shebaNumber.trim(),
+    'nationalId': nationalId.trim(),
+    'fullName': fullName.trim(),
+    'extraRows': extraRows.map((row) => row.toJson()).toList(),
+  };
 }
 
 class SupplierPaymentInfoService {
   static AppDatabase? _database;
   static const _legacyFileName = 'supplier_payment_info.json';
+  static final _envelope = RegExp(
+    r'(?:\r?\n)?\[khesht:supplier-info:v1:([A-Za-z0-9_-]+)\]$',
+  );
+
+  static ({String? description, SupplierPaymentInfo? info}) unpackDescription(
+    String? description,
+  ) {
+    if (description == null) return (description: null, info: null);
+    final match = _envelope.firstMatch(description);
+    if (match == null) return (description: description, info: null);
+    try {
+      final payload = utf8.decode(
+        base64Url.decode(base64Url.normalize(match.group(1)!)),
+      );
+      final decoded = jsonDecode(payload);
+      if (decoded is! Map) throw const FormatException('Invalid supplier info');
+      return (
+        description: description.substring(0, match.start),
+        info: SupplierPaymentInfo.fromJson(Map<String, dynamic>.from(decoded)),
+      );
+    } catch (_) {
+      // Never discard a description if its embedded data is malformed.
+      return (description: description, info: null);
+    }
+  }
+
+  static String? packDescription(
+    String? description,
+    SupplierPaymentInfo? info,
+  ) {
+    if (info == null) return description;
+    final plain = unpackDescription(description).description ?? '';
+    final encoded = base64Url
+        .encode(utf8.encode(jsonEncode(info.toJson())))
+        .replaceAll('=', '');
+    return '${plain.isEmpty ? '' : '$plain\n'}[khesht:supplier-info:v1:$encoded]';
+  }
 
   static void bindDatabase(AppDatabase database) {
     _database = database;
   }
 
+  static Future<void> queueUnsyncedInfo() async {
+    final database = _database;
+    if (database == null) return;
+    await database.customUpdate(
+      """
+      UPDATE person SET sync_status = 'pending'
+      WHERE uuid IN (
+        SELECT supplier_uuid FROM supplier_payment_info WHERE server_synced = 0
+      )
+      """,
+      updates: {database.person},
+    );
+  }
+
+  static Future<void> markSynced(String supplierUuid) async {
+    final database = _database;
+    if (database == null) return;
+    await database.customUpdate(
+      'UPDATE supplier_payment_info SET server_synced = 1 WHERE supplier_uuid = ?',
+      variables: [Variable<String>(supplierUuid)],
+      updates: {database.person},
+    );
+  }
+
   static Future<SupplierPaymentInfo> load(String supplierUuid) async {
     final database = _database;
     if (database == null) return const SupplierPaymentInfo();
-    final rows = await database.customSelect(
-      'SELECT * FROM supplier_payment_info WHERE supplier_uuid = ?',
-      variables: [Variable<String>(supplierUuid)],
-    ).get();
+    final rows = await database
+        .customSelect(
+          'SELECT * FROM supplier_payment_info WHERE supplier_uuid = ?',
+          variables: [Variable<String>(supplierUuid)],
+        )
+        .get();
     if (rows.isEmpty) {
       final legacy = await _loadLegacy(supplierUuid);
       if (legacy != null) {
@@ -104,13 +172,28 @@ class SupplierPaymentInfoService {
       }
       return const SupplierPaymentInfo();
     }
-    final row = rows.single;
+    return _infoFromRow(rows.single);
+  }
+
+  static Future<SupplierPaymentInfo?> loadStored(String supplierUuid) async {
+    final database = _database;
+    if (database == null) return null;
+    final rows = await database
+        .customSelect(
+          'SELECT * FROM supplier_payment_info WHERE supplier_uuid = ?',
+          variables: [Variable<String>(supplierUuid)],
+        )
+        .get();
+    if (rows.isEmpty) return null;
+    return _infoFromRow(rows.single);
+  }
+
+  static SupplierPaymentInfo _infoFromRow(QueryRow row) {
     final extraRows = (jsonDecode(row.read<String>('extra_rows')) as List)
         .whereType<Map>()
         .map(
-          (item) => SupplierPaymentExtraRow.fromJson(
-            Map<String, dynamic>.from(item),
-          ),
+          (item) =>
+              SupplierPaymentExtraRow.fromJson(Map<String, dynamic>.from(item)),
         )
         .toList();
     return SupplierPaymentInfo(
@@ -143,16 +226,30 @@ class SupplierPaymentInfoService {
 
   static Future<void> save(
     String supplierUuid,
-    SupplierPaymentInfo info,
-  ) async {
+    SupplierPaymentInfo info, {
+    bool fromServer = false,
+  }) async {
     final database = _database;
-    if (database == null) return;
-    await database.customStatement(
-      '''INSERT INTO supplier_payment_info
+    if (database == null)
+      throw StateError('Supplier database is not available');
+    final stored = await loadStored(supplierUuid);
+    if (stored == null &&
+        jsonEncode(info.toJson()) ==
+            jsonEncode(const SupplierPaymentInfo().toJson())) {
+      return;
+    }
+    if (stored != null &&
+        jsonEncode(stored.toJson()) == jsonEncode(info.toJson())) {
+      if (fromServer) await markSynced(supplierUuid);
+      return;
+    }
+    await database.transaction(() async {
+      await database.customStatement(
+        '''INSERT INTO supplier_payment_info
       (supplier_uuid, full_name_label, card_number_label, sheba_number_label,
        national_id_label, card_number, sheba_number, national_id, full_name,
-       extra_rows)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       extra_rows, server_synced)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(supplier_uuid) DO UPDATE SET
         full_name_label = excluded.full_name_label,
         card_number_label = excluded.card_number_label,
@@ -162,19 +259,29 @@ class SupplierPaymentInfoService {
         sheba_number = excluded.sheba_number,
         national_id = excluded.national_id,
         full_name = excluded.full_name,
-        extra_rows = excluded.extra_rows''',
-      [
-        supplierUuid,
-        info.fullNameLabel.trim(),
-        info.cardNumberLabel.trim(),
-        info.shebaNumberLabel.trim(),
-        info.nationalIdLabel.trim(),
-        info.cardNumber.trim(),
-        info.shebaNumber.trim(),
-        info.nationalId.trim(),
-        info.fullName.trim(),
-        jsonEncode(info.extraRows.map((row) => row.toJson()).toList()),
-      ],
-    );
+        extra_rows = excluded.extra_rows,
+        server_synced = excluded.server_synced''',
+        [
+          supplierUuid,
+          info.fullNameLabel.trim(),
+          info.cardNumberLabel.trim(),
+          info.shebaNumberLabel.trim(),
+          info.nationalIdLabel.trim(),
+          info.cardNumber.trim(),
+          info.shebaNumber.trim(),
+          info.nationalId.trim(),
+          info.fullName.trim(),
+          jsonEncode(info.extraRows.map((row) => row.toJson()).toList()),
+          fromServer ? 1 : 0,
+        ],
+      );
+      if (!fromServer) {
+        await database.customUpdate(
+          "UPDATE person SET sync_status = 'pending' WHERE uuid = ?",
+          variables: [Variable<String>(supplierUuid)],
+          updates: {database.person},
+        );
+      }
+    });
   }
 }

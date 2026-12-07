@@ -4,6 +4,8 @@ class AppConstants {
   static const String baseUrl = "https://stone365.ir/khesht/api";
   // Public files are served directly by the hosting document root.
   static const String imageUrl = "https://stone365.ir/khesht/api/image";
+  static const String statementBankUuid =
+      '00000000-0000-0000-0000-00000000b001';
   //static const String baseUrl = "http://127.0.0.1:8000/api";
 }
 

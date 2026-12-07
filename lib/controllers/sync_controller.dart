@@ -1225,6 +1225,12 @@ class SyncController extends GetxController {
       syncingPeople.clear();
       syncingIssues.clear();
       var lastFetched = await _appRepository.getLatestFetchedAt();
+      final repairedLegacyDates = await _appRepository.repairLegacyEpochDates();
+      if (repairedLegacyDates) {
+        // The cursor was reset above so the corrected server timestamps are
+        // downloaded again without clearing any local application data.
+        lastFetched = null;
+      }
       if (lastFetched != null) {
         final localInvoices = await _invoiceRepository.allInvoices();
         final localSubmits = await _submitRepository.allSubmits();

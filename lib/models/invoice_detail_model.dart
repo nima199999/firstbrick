@@ -4,6 +4,7 @@ import 'package:khesht/models/color_model.dart';
 import 'package:khesht/models/submit_detail_model.dart';
 import 'package:khesht/models/ware_model.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 class InvoiceDetail {
@@ -110,10 +111,10 @@ class InvoiceDetail {
       ),
       colorUuid: json['color_uuid'] ?? "",
       createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'].toString())
+          ? parseServerDate(json['created_at'])
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.tryParse(json['updated_at'].toString())
+          ? parseServerDate(json['updated_at'])
           : null,
       isMiscellaneous: json['is_miscellaneous'] == true ||
           json['is_miscellaneous'] == 1,

@@ -8,6 +8,7 @@ import 'package:khesht/models/person_model.dart';
 import 'package:khesht/models/submit_detail_model.dart';
 import 'package:khesht/models/ware_model.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 class Returned {
@@ -60,11 +61,9 @@ class Returned {
   });
 
   factory Returned.fromJson(Map<String, dynamic> json) {
-    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
-    final parsedCreatedAt =
-        DateTime.tryParse(json['created_at']?.toString() ?? '');
-    final parsedUpdatedAt =
-        DateTime.tryParse(json['updated_at']?.toString() ?? '');
+    final parsedDate = parseServerDate(json['date']);
+    final parsedCreatedAt = parseServerDate(json['created_at']);
+    final parsedUpdatedAt = parseServerDate(json['updated_at']);
     return Returned(
       uuid: json['uuid'],
       customerUuid: json['customer_uuid'],
@@ -78,7 +77,8 @@ class Returned {
       weight: double.tryParse(json['weight'].toString()) ?? 0.0,
       type: json['type'],
       desc: json['desc'],
-      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ?? DateTime.now(),
+      date: parsedDate ?? parsedCreatedAt ?? parsedUpdatedAt ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       remain: double.tryParse(json['remain'].toString()) ?? 0.0,
       isTemp: json['is_temp'] == 1,
       createdAt: parsedCreatedAt,

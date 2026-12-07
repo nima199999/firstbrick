@@ -6,7 +6,9 @@ import 'package:khesht/models/pay_model.dart';
 import 'package:khesht/models/phone_model.dart';
 import 'package:khesht/models/submit_detail_model.dart';
 import 'package:khesht/models/summary_model.dart';
+import 'package:khesht/services/supplier_payment_info_service.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 class Person {
@@ -37,8 +39,10 @@ class Person {
   int hourlySalary;
   bool smsAllow;
   String syncStatus;
+  SupplierPaymentInfo? supplierPaymentInfo;
 
   List<Invoice> invoices = [];
+
   /// Whether the latest non-deleted invoice is a proforma invoice.
   /// This is populated for customer-list rows without loading full invoices.
   bool? latestInvoiceIsTemp;
@@ -92,7 +96,10 @@ class Person {
   });
 
   factory Person.fromJson(Map<String, dynamic> json) {
-    return Person(
+    final unpacked = SupplierPaymentInfoService.unpackDescription(
+      json['desc']?.toString(),
+    );
+    final person = Person(
       id: json['id'],
       uuid: json['uuid'],
       name: json['name'],
@@ -103,7 +110,7 @@ class Person {
       phone: json['phone'],
       isSelected: json['is_selected'] == 1,
       isActive: json['is_active'] == 1,
-      desc: json['desc'],
+      desc: unpacked.description,
       address: json['address'],
       organization: json['organization'],
       kind: json['kind'],
@@ -116,13 +123,15 @@ class Person {
       hourlySalary: json['hourly_salary'],
       smsAllow: json['sms_allow'] == null ? true : json['sms_allow'] == 1,
       createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'].toString())
+          ? parseServerDate(json['created_at'])
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.tryParse(json['updated_at'].toString())
+          ? parseServerDate(json['updated_at'])
           : null,
       syncStatus: SyncStatus.synced,
     );
+    person.supplierPaymentInfo = unpacked.info;
+    return person;
   }
 
   Map<String, dynamic> toJson() {

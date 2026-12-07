@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:khesht/local/database.dart';
 import 'package:khesht/local/tables/bank_table.dart';
+import 'package:khesht/utils/constants.dart';
 import 'package:khesht/utils/sync_status.dart';
 
 part 'bank_dao.g.dart';
@@ -14,10 +15,12 @@ class BankDao extends DatabaseAccessor<AppDatabase> with _$BankDaoMixin {
   //دریافت همه
   Future<List<BankData>> getAllBank() =>
       (select(bank)..where(
-            (tbl) => tbl.syncStatus.isNotIn([
-              SyncStatus.deleted,
-              SyncStatus.deletedSynced,
-            ]),
+            (tbl) =>
+                tbl.uuid.equals(AppConstants.statementBankUuid).not() &
+                tbl.syncStatus.isNotIn([
+                  SyncStatus.deleted,
+                  SyncStatus.deletedSynced,
+                ]),
           ))
           .get();
 

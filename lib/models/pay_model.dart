@@ -6,6 +6,7 @@ import 'package:khesht/models/category_model.dart';
 import 'package:khesht/models/cheque_model.dart';
 import 'package:khesht/models/person_model.dart';
 import 'package:khesht/utils/strings.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:khesht/utils/sync_status.dart';
 import 'package:khesht/utils/theme.dart';
 import 'package:shamsi_date/shamsi_date.dart';
@@ -13,7 +14,7 @@ import 'package:uuid/uuid.dart';
 
 DateTime _safePayDate(Iterable<DateTime?> candidates) {
   for (final candidate in candidates) {
-    if (candidate == null) continue;
+    if (candidate == null || candidate.millisecondsSinceEpoch <= 0) continue;
     try {
       Jalali.fromDateTime(candidate);
       return candidate;
@@ -21,7 +22,12 @@ DateTime _safePayDate(Iterable<DateTime?> candidates) {
       // Ignore malformed server audit dates and try the next timestamp.
     }
   }
-  return DateTime.now();
+  // Never turn an incomplete server row into a transaction dated today.
+  // The current date makes settlement filters report a false "last
+  // settlement".  Keep the row at a deterministic sentinel date instead;
+  // callers can still include its amount in the balance without presenting
+  // a fabricated date to the user.
+  return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 }
 
 class Pay {
@@ -62,11 +68,9 @@ class Pay {
   factory Pay.fromJson(Map<String, dynamic> json) {
     final payMethod = json['pay_method']?.toString() ?? Pay.pos;
     final serverType = json['type']?.toString() ?? Pay.receive;
-    final parsedDate = DateTime.tryParse(json['date']?.toString() ?? '');
-    final parsedCreatedAt =
-        DateTime.tryParse(json['created_at']?.toString() ?? '');
-    final parsedUpdatedAt =
-        DateTime.tryParse(json['updated_at']?.toString() ?? '');
+    final parsedDate = parseServerDate(json['date']);
+    final parsedCreatedAt = parseServerDate(json['created_at']);
+    final parsedUpdatedAt = parseServerDate(json['updated_at']);
     return Pay(
       uuid: json['uuid'],
       date: _safePayDate([parsedDate, parsedCreatedAt, parsedUpdatedAt]),

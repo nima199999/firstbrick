@@ -6,6 +6,7 @@ import 'package:khesht/models/color_model.dart';
 import 'package:khesht/models/stock_model.dart';
 import 'package:khesht/utils/strings.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:khesht/utils/theme.dart';
 import 'package:uuid/uuid.dart';
 
@@ -88,9 +89,7 @@ class Ware {
       numberPerMeter: double.tryParse(json['number_per_meter'].toString()) ?? 0,
       buyPrice: json['buy_price'],
       salePrice: json['sale_price'],
-      salePriceUpdatedAt: DateTime.tryParse(
-        json['sale_price_updated_at']?.toString() ?? '',
-      ),
+    salePriceUpdatedAt: parseServerDate(json['sale_price_updated_at']),
       factoryDiscount:
           double.tryParse(json['factory_discount'].toString()) ?? 0,
       length: double.tryParse(json['length'].toString()) ?? 0,
@@ -99,10 +98,10 @@ class Ware {
       isService: json['is_service'] == 1,
       isActive: json['is_active'] == 1,
       createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'].toString())
+          ? parseServerDate(json['created_at'])
           : null,
       updatedAt: json['updated_at'] != null
-          ? DateTime.tryParse(json['updated_at'].toString())
+          ? parseServerDate(json['updated_at'])
           : null,
       syncStatus: SyncStatus.synced,
     );

@@ -114,7 +114,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor executor) : super(executor);
 
   @override
-  int get schemaVersion => 30;
+  int get schemaVersion => 31;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -490,6 +490,15 @@ class AppDatabase extends _$AppDatabase {
       if (from < 30) {
         await _createSupplierPaymentInfoTable();
       }
+      if (from < 31) {
+        try {
+          await customStatement(
+            'ALTER TABLE supplier_payment_info ADD COLUMN server_synced INTEGER NOT NULL DEFAULT 0',
+          );
+        } catch (error) {
+          if (!error.toString().contains('duplicate column name')) rethrow;
+        }
+      }
       if (from < 21) {
         final detailColumns = await customSelect(
           'PRAGMA table_info(submit_detail)',
@@ -586,7 +595,8 @@ class AppDatabase extends _$AppDatabase {
         sheba_number TEXT NOT NULL DEFAULT '',
         national_id TEXT NOT NULL DEFAULT '',
         full_name TEXT NOT NULL DEFAULT '',
-        extra_rows TEXT NOT NULL DEFAULT '[]'
+        extra_rows TEXT NOT NULL DEFAULT '[]',
+        server_synced INTEGER NOT NULL DEFAULT 0
       )
     ''');
   }

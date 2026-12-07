@@ -5,6 +5,7 @@ import 'package:khesht/local/database.dart';
 import 'package:khesht/models/category_model.dart';
 import 'package:khesht/models/color_model.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:drift/drift.dart';
@@ -38,8 +39,8 @@ class CategoryColor {
       uuid: json['uuid'],
       categoryUuid: json['category_uuid'],
       colorUuid: json['color_uuid'],
-      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
-      updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
+            createdAt: parseServerDate(json['created_at']),
+            updatedAt: parseServerDate(json['updated_at']),
         syncStatus: SyncStatus.synced
     );
   }

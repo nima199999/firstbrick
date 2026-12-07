@@ -42,6 +42,7 @@ Future<void> main() async {
   final database = AppDatabase();
   StatementBankSettings.bindDatabase(database);
   SupplierPaymentInfoService.bindDatabase(database);
+  await SupplierPaymentInfoService.queueUnsyncedInfo();
   await seedMarketerCatalog(database);
   final appRepository = AppRepository(
     database.fetchDao,

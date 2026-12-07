@@ -13,6 +13,7 @@ import 'package:khesht/models/monthly_report_model.dart';
 import 'package:khesht/models/person_model.dart';
 import 'package:khesht/models/summary_model.dart';
 import 'package:khesht/services/basic_api_service.dart';
+import 'package:khesht/services/statement_bank_settings.dart';
 import 'package:khesht/utils/sync_status.dart';
 import 'package:khesht/utils/constants.dart';
 
@@ -250,6 +251,42 @@ class AppRepository {
     });
   }
 
+  /// Re-fetches server rows once when an older app stored the server's
+  /// legacy zero dates as Unix epoch (which displays as 1348 in Jalali).
+  /// This only resets the download cursor; it never deletes application data.
+  Future<bool> repairLegacyEpochDates() async {
+    final db = _fetchDao.db;
+    await db.customStatement('''
+      CREATE TABLE IF NOT EXISTS server_date_repair (
+        id INTEGER PRIMARY KEY,
+        completed INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    final marker = await db.customSelect(
+      'SELECT completed FROM server_date_repair WHERE id = 1',
+    ).getSingleOrNull();
+    if (marker?.read<int>('completed') == 1) return false;
+
+    final invalid = await db.customSelect('''
+      SELECT CASE WHEN
+        EXISTS (SELECT 1 FROM invoice WHERE date <= 0) OR
+        EXISTS (SELECT 1 FROM invoice_detail WHERE created_at <= 0 OR updated_at <= 0) OR
+        EXISTS (SELECT 1 FROM submit WHERE date <= 0) OR
+        EXISTS (SELECT 1 FROM submit_detail WHERE created_at <= 0 OR updated_at <= 0) OR
+        EXISTS (SELECT 1 FROM returned WHERE date <= 0) OR
+        EXISTS (SELECT 1 FROM cheque WHERE date <= 0) OR
+        EXISTS (SELECT 1 FROM pay WHERE date <= 0)
+      THEN 1 ELSE 0 END AS has_invalid
+    ''').getSingle();
+    final hasInvalid = invalid.read<int>('has_invalid') == 1;
+
+    if (hasInvalid) await resetDownloadState();
+    await db.customStatement(
+      'INSERT OR REPLACE INTO server_date_repair (id, completed) VALUES (1, 1)',
+    );
+    return hasInvalid;
+  }
+
   Future<void> saveDownloadCheckpoint(
     String state,
     Future<void> Function() savePage,
@@ -313,13 +350,26 @@ class AppRepository {
 
   // ثبت Bank در دیتابیس
   Future<List<Bank>> insertBank(List<Bank> banksList) async {
+    final pending = await _bankDao.getPendingRecords();
+    final pendingStatementBank = pending.any(
+      (bank) => bank.uuid == AppConstants.statementBankUuid,
+    );
+    final banksToInsert = pendingStatementBank
+        ? banksList
+              .where((bank) => bank.uuid != AppConstants.statementBankUuid)
+              .toList()
+        : banksList;
     List<BankCompanion> insertBanks = [];
 
-    for (var bank in banksList) {
+    for (var bank in banksToInsert) {
       insertBanks.add(Bank.toCompanion(bank));
     }
     if (insertBanks.isNotEmpty) {
       await _bankDao.insertBanks(insertBanks);
+    }
+
+    for (final bank in banksToInsert) {
+      await StatementBankSettings.applyServerBank(bank);
     }
 
     return insertBanks.map((p) => Bank.fromCompanion(p)).toList();

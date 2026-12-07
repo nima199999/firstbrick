@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:khesht/local/database.dart';
 import 'package:khesht/models/category_model.dart';
 import 'package:khesht/utils/sync_status.dart';
+import 'package:khesht/utils/server_date.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:drift/drift.dart';
@@ -42,8 +43,8 @@ class Factory {
             address: json['address'],
             discount: double.tryParse(json['discount'].toString())??0,
             isActive: json['is_active']==1,
-            createdAt: DateTime.tryParse(json['created_at']?.toString() ?? ''),
-            updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? ''),
+            createdAt: parseServerDate(json['created_at']),
+            updatedAt: parseServerDate(json['updated_at']),
           syncStatus: SyncStatus.synced
           );
 
